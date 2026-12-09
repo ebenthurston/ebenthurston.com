@@ -25,6 +25,16 @@
       "source": "/page/:path*",
       "destination": "/",
       "statusCode": 301
+    },
+    {
+      "source": "/insights/zoom-showed-a-list-the-studio-needed-one-button",
+      "destination": "/insights/vibe-coded-one-button/",
+      "statusCode": 301
+    },
+    {
+      "source": "/insights/zoom-showed-a-list-the-studio-needed-one-button/",
+      "destination": "/insights/vibe-coded-one-button/",
+      "statusCode": 301
     }
   ],
   "headers": [
