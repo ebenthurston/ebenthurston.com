@@ -1,5 +1,5 @@
 ---
-title: "Zoom Showed a List. The Studio Needed One Button."
+title: "Zoom and Apple Fell Short. So I Vibe Coded One Button."
 description: "A studio's booking system makes a new Zoom meeting for every class. On the studio iPad that became a list nobody could read. The fix was one button."
 pubDate: 2026-12-09
 ---
