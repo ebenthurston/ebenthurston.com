@@ -8,6 +8,9 @@ const insights = defineCollection({
     description: z.string(),
     pubDate: z.coerce.date(),
     updatedDate: z.coerce.date().optional(),
+    // Optional 1200x630 social preview in public/, e.g. '/insights/slug.jpg'.
+    image: z.string().optional(),
+    imageAlt: z.string().optional(),
   }),
 });
 

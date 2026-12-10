@@ -23,6 +23,7 @@ const schema = {
   datePublished: iso(post.data.pubDate),
   dateModified: iso(post.data.updatedDate ?? post.data.pubDate),
   url: new URL(`/insights/${post.id}/`, Astro.site).href,
+  ...(post.data.image ? { image: new URL(post.data.image, Astro.site).href } : {}),
   author: {
     '@type': 'Person',
     '@id': 'https://ebenthurston.com/#person',
@@ -32,7 +33,7 @@ const schema = {
 };
 ---
 
-<Base title={`${post.data.title} | Eben Thurston`} description={post.data.description} ogType="article">
+<Base title={`${post.data.title} | Eben Thurston`} description={post.data.description} ogType="article" ogImage={post.data.image} ogImageAlt={post.data.imageAlt}>
   <script type="application/ld+json" set:html={JSON.stringify(schema)} slot="head" />
 
   <article>

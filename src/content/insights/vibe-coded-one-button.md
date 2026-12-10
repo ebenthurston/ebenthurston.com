@@ -2,11 +2,18 @@
 title: "Zoom and Apple Fell Short. So I Vibe Coded One Button."
 description: "A studio iPad mounted near the ceiling, a Zoom list nobody could read from the floor, and no setting from Apple or Zoom to fix it. So we built one button."
 pubDate: 2026-12-09
+image: /insights/vibe-coded-one-button.jpg
+imageAlt: "Left, the studio iPad's live camera view of a mat Pilates class; right, the START CLASS button the instructor taps."
 ---
 
 [Purely Mat Pilates](https://purelymatpilates.com) is a mat Pilates and yoga studio in Tuckahoe, New York. In November 2026 it began [streaming Jennifer Pagoto's mat Pilates classes live on Zoom](https://purelymatpilates.com/watch/), as she teaches the room. The stream runs from an iPad mounted high above the mat, near the ceiling, where its camera takes in the whole class.
 
 That mount is right for the camera and wrong for the screen. Starting a class meant reading Zoom's interface from the floor, and neither Zoom nor the iPad could be adjusted to make that possible. What follows is why, and the page that replaced them both.
+
+<figure>
+  <img src="/insights/vibe-coded-one-button.jpg" alt="Two iPad screens side by side. Left, the studio iPad's live camera view from above, showing an instructor on a pink mat with Pilates props. Right, a dark screen reading TODAY 7:00 PM above one large teal button labeled START CLASS." width="1200" height="630" decoding="async" />
+  <figcaption>Left, what the iPad's camera sees from its mount above the mat. Right, a recreation of the START CLASS page the instructor taps.</figcaption>
+</figure>
 
 ## Why was starting a class so hard?
 
