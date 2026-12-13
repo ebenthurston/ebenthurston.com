@@ -1752,13 +1752,36 @@ function shadowPath(sm, grow){
    strength to fake a soft edge, and every nest showed as a line running the
    length of the shadow. The softness now comes from where they are drawn:
    onto the small ground canvas, which is enlarged with smoothing. */
+/* A fir's shadow under this sun is thirty metres long and four or five wide,
+   and it lies back up the hill toward you — so you ride across them all the
+   time. Out on the slope that is the best thing in the picture. Under the
+   board it is a slab of blue the width of the screen that sweeps through and
+   is gone, and swings about with every turn: it read as cloud shadow racing
+   over the snow, which nothing in a still sky explains. So a shadow keeps its
+   full weight out where it shapes the ground and pales as it comes in to
+   you — by the last few metres it is a breath of shade, not a slab. Laid in
+   as a fade up the screen, since on snow nearer is lower. */
+const SHADE_NEAR = [[3, .22], [5, .30], [8, .44], [12, .62], [18, .84], [28, 1]];   // [metres off, how much of it is left]
+function nearShade(al){
+  const yAt = d => { const x = cam.x + d*cam.sy, z = cam.z + d*cam.cy; return screenOf(projRaw(x, surfY(x, z), z)).sy; };
+  const y0 = yAt(SHADE_NEAR[0][0]);
+  let y1 = yAt(SHADE_NEAR[SHADE_NEAR.length-1][0]);
+  if(!(y1 < y0 - 24)) y1 = y0 - 24;                    // over a crest, or looking straight down from the air
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  let last = 0;
+  for(const [d, k] of SHADE_NEAR){
+    const t = clamp(Math.max(last, (y0 - yAt(d)) / (y0 - y1)), 0, 1);
+    g.addColorStop(t, `rgba(70,104,170,${al * k})`); last = t;
+  }
+  return g;
+}
 const SH_BANDS = [[0, 50, .34, 18, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .15, 4, 1]];
 function drawShadows(){
   for(const [d0, d1, a, NS, grow] of SH_BANDS){
     const list = [];
     for(const t of casters) if(t.scz >= d0 && t.scz < d1) list.push(shadowSamples(t, (t.rock || t.soft) ? 7 : NS));
     if(!list.length) continue;
-    ctx.fillStyle = `rgba(70,104,170,${a * 1.08})`;
+    ctx.fillStyle = d0 === 0 ? nearShade(a * 1.08) : `rgba(70,104,170,${a * 1.08})`;
     ctx.beginPath();
     for(const sm of list) shadowPath(sm, grow);
     ctx.fill();
