@@ -1,0 +1,2479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1522">
+<meta http-equiv="Cache-Control" content="no-store" />
+<title>Powder 2.0 — an open field</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;background:#0b1522;color:#eef4fb;overflow:hidden;
+    overscroll-behavior:none;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent}
+  /* The stage IS the page. Its drawing size is matched to the window's shape in
+     resize(), so it fills a phone held either way without bars or stretching. */
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none}
+  canvas.riding{cursor:none}
+
+  .overlay{position:fixed;inset:0;display:flex;text-align:center;overflow-y:auto;
+    padding:max(18px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right))
+            max(18px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+    background:radial-gradient(ellipse at 50% 45%, rgba(12,28,52,.40), rgba(12,28,52,.60));
+    -webkit-backdrop-filter:blur(2.5px);backdrop-filter:blur(2.5px);
+    text-shadow:0 1px 14px rgba(8,22,44,.55);
+    transition:opacity .6s ease}
+  .overlay.hide{opacity:0;pointer-events:none}
+  .ocard{margin:auto;max-width:430px}
+  .ocard h1{font-size:34px;font-weight:300;letter-spacing:.42em;margin:0 0 12px;padding-left:.42em}
+  .ocard p{color:rgba(232,241,251,.80);font-size:15px;line-height:1.6;margin:0 0 22px}
+  .bigbtn{padding:15px 40px;min-height:48px;border-radius:999px;border:1px solid rgba(255,255,255,.55);
+    background:rgba(255,255,255,.14);color:#fff;font-size:16px;font-weight:500;letter-spacing:.04em;
+    cursor:pointer;transition:background .2s}
+  .bigbtn:hover{background:rgba(255,255,255,.24)}
+  .how{color:rgba(232,241,251,.62);font-size:13px;line-height:1.55;margin:20px 0 0}
+  .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:18px 0 0}
+  .chip{padding:9px 15px;min-height:40px;border-radius:999px;border:1px solid rgba(255,255,255,.22);
+    background:transparent;color:rgba(232,241,251,.78);font-size:13px;cursor:pointer;
+    text-decoration:none;display:inline-flex;align-items:center;font-family:inherit}
+  .chip:hover{border-color:rgba(255,255,255,.5);color:#fff}
+  .chip .sw{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:7px;vertical-align:-2px;border:1px solid rgba(255,255,255,.4)}
+
+  #pauseBtn{position:fixed;z-index:2;
+    top:max(12px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));
+    width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.38);
+    background:rgba(16,34,58,.22);color:#fff;font-size:13px;letter-spacing:2px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;padding:0 0 0 2px}
+  #pauseBtn.hide{display:none}
+  /* Reads the notch insets, so the canvas can keep its text clear of them. */
+  #safe{position:fixed;visibility:hidden;pointer-events:none;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+
+  @media (max-height: 430px){
+    .ocard h1{font-size:25px;margin-bottom:6px}
+    .ocard p{font-size:13.5px;margin-bottom:12px;line-height:1.45}
+    .bigbtn{padding:12px 34px}
+    .how{margin-top:10px;font-size:12px}
+    .row{margin-top:10px}
+    .chip{padding:7px 13px;min-height:36px}
+  }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<button id="pauseBtn" class="hide" aria-label="Pause">❙❙</button>
+<div class="overlay" id="ov"><div class="ocard" id="ovCard"></div></div>
+<div id="safe"></div>
+
+<script>
+"use strict";
+/* ══════════════════════════════════════════════════════════════════════════
+   POWDER 2.0 — an open field
+   Forked from Powder 1.0 (../powder/, tag powder-v1.0), which is a game about
+   target fixation: tiers, a score, a couloir, cliffs, and a wreck when you lose.
+   This one is the opposite brief. One wide powder field, a low sun, nothing to
+   win and nothing that ends the run — somewhere to float for a few minutes.
+   Single file, vanilla JS + canvas, no assets. The world is in metres.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const CV = document.getElementById('cv');
+let ctx = CV.getContext('2d');             // `let`: a fading tree is drawn to a spare canvas first (see render)
+const clamp = (v,a,b) => v < a ? a : v > b ? b : v;
+const lerp  = (a,b,t) => a + (b-a)*t;
+
+/* The stage has no fixed size. The short side is always 620 units and the long
+   side follows the window, so a phone on its side gets a wide frame and one
+   held upright gets a tall one. Everything is drawn from W, H and F. */
+let W = 1000, H = 620;
+const FOV = 96 * Math.PI / 180;            // wide, with a big foreground, but short of a fisheye
+let F = 500 / Math.tan(FOV / 2);           // focal length in px
+let UI = 1;                                // stage px per screen px, so text stays readable on a phone
+const SAFE = { l:0, t:0, r:0, b:0 };       // notch insets, in stage px
+const EYE = 1.58;                          // eye height above the snow (m)
+// The snow's skyline, sampled per screen column (see updateCamera)
+const SILPAD = 340, SILW = 15;
+let SILN = Math.ceil((W + 2*SILPAD) / SILW) + 1;
+const silX = c => c*SILW - SILPAD;
+// Depth slabs for terrain occlusion: silPre[c][k] is the highest snow in
+// column c that lies NEARER than SLB[k] metres. A tree behind a crest checks
+// the slab just short of its own depth.
+const SLB = [10, 16, 25, 38, 58, 88, 134, 650], NSLAB = SLB.length;
+
+let mode = 'menu';                         // menu (title or paused) | ride
+let ride = 'board';                        // board | skis — what is strapped to your feet
+let stance = 'regular';                    // regular (left foot forward) | goofy — which foot you see
+let deck = 'midnight';                     // which graphic is on the board (see DECKS)
+let pitch = 'steep';                       // mellow | steep | steepest — how much hill (see PITCHES)
+let S = null, cam = null;
+let sound = true, started = false, hintT = 0;
+/* Remembered between visits — a goofy rider should not have to say so twice.
+   Storage can be refused (private windows, some file:// setups); then the
+   choices simply last as long as the page. */
+const PREFS_KEY = 'powder2.prefs';
+try{
+  const p = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+  if(p.ride === 'skis') ride = 'skis';
+  if(p.stance === 'goofy') stance = 'goofy';
+  if(typeof p.deck === 'string') deck = p.deck;
+  if(typeof p.pitch === 'string') pitch = p.pitch;
+  if(p.sound === false) sound = false;
+}catch(e){}
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound })); }catch(e){} }
+
+function resize(){
+  const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
+  if(a >= 1){ H = 620; W = Math.round(clamp(620 * a, 700, 1500)); }
+  else      { W = 620; H = Math.round(clamp(620 / a, 620, 1400)); }
+  /* The lens: 96° across on an ordinary landscape frame. A very wide window
+     stops at 108° so the edges do not stretch, and a tall one is held to about
+     94° top to bottom — otherwise an upright phone spends a third of its screen
+     looking at the rider's own feet. */
+  F = Math.max(500 / Math.tan(FOV / 2), (W/2) / Math.tan(54 * Math.PI/180), (H/2) / Math.tan(47 * Math.PI/180));
+  SILN = Math.ceil((W + 2*SILPAD) / SILW) + 1;
+  UI = clamp(H / ih, 1, 1.9);
+  const cs = getComputedStyle(document.getElementById('safe')), k = W / iw;
+  SAFE.t = (parseFloat(cs.paddingTop) || 0) * k;    SAFE.r = (parseFloat(cs.paddingRight) || 0) * k;
+  SAFE.b = (parseFloat(cs.paddingBottom) || 0) * k; SAFE.l = (parseFloat(cs.paddingLeft) || 0) * k;
+  // About two megapixels is plenty for a scene this soft, and a phone feels the difference.
+  const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2.2e6 / (W * H)));
+  CV.width  = Math.round(W * dpr);
+  CV.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if(cam){ cam.sil = cam.silPre = cam.silDraw = null; }     // sized by SILN; rebuilt on the next frame
+  if(S){ S.eye.x = clamp(S.eye.x, 0, W); S.eye.y = clamp(S.eye.y, 0, H); mouse.x = W/2; }
+}
+
+/* ══ audio ════════════════════════════════════════════════════════════════
+   A placeholder until the real soundtrack: air moving past and an edge in
+   snow, both following the riding, plus a soft whoosh as something goes by. All
+   synthesised. */
+let AC = null, bed = null;
+function ac(){ if(!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); return AC; }
+function noiseBuf(a, dur, decay){
+  const n = Math.floor(a.sampleRate * dur), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0);
+  for(let i=0;i<n;i++) d[i] = (Math.random()*2-1) * (decay ? (1 - i/n) : 1);
+  return b;
+}
+function startBed(){
+  try{
+    const a = ac();
+    if(a.state === 'suspended') a.resume();
+    if(bed) return;
+    const loop = noiseBuf(a, 2.4, false);
+    const mk = (type, freq, q) => {
+      const s = a.createBufferSource(); s.buffer = loop; s.loop = true;
+      const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; if(q) f.Q.value = q;
+      const g = a.createGain(); g.gain.value = 0;
+      s.connect(f); f.connect(g); g.connect(a.destination); s.start();
+      return { f, g };
+    };
+    bed = { a, wind: mk('lowpass', 420), carve: mk('bandpass', 1300, 0.7) };
+  }catch(e){ /* audio is a nicety, never a failure */ }
+}
+function bedSet(vNorm, carveAmt){
+  if(!bed) return;
+  try{
+    const t = bed.a.currentTime, on = sound ? 1 : 0;
+    bed.wind.g.gain.setTargetAtTime(0.045 * vNorm * vNorm * on, t, .25);
+    bed.wind.f.frequency.setTargetAtTime(300 + 520*vNorm, t, .25);
+    bed.carve.g.gain.setTargetAtTime(0.060 * carveAmt * on, t, .12);
+    bed.carve.f.frequency.setTargetAtTime(800 + 1500*carveAmt, t, .15);
+  }catch(e){}
+}
+function sfx(kind, pan, vol){              // 'whoosh' — something going by, close; 'land' — powder taking you back
+  if(!sound) return;
+  try{
+    const a = ac(), t = a.currentTime, g = a.createGain(), v = vol === undefined ? 1 : vol;
+    if(pan !== undefined && a.createStereoPanner){
+      const p = a.createStereoPanner(); p.pan.value = clamp(pan,-1,1); g.connect(p); p.connect(a.destination);
+    } else g.connect(a.destination);
+    const s = a.createBufferSource(), f = a.createBiquadFilter();
+    if(kind === 'land'){
+      s.buffer = noiseBuf(a, .6, true); f.type = 'lowpass'; f.Q.value = 0.6;
+      f.frequency.setValueAtTime(620,t); f.frequency.exponentialRampToValueAtTime(110,t+.5);
+      g.gain.setValueAtTime(.16*v,t); g.gain.exponentialRampToValueAtTime(.001,t+.6);
+    } else {
+      s.buffer = noiseBuf(a, .45, true); f.type = 'bandpass'; f.Q.value = 1.0;
+      f.frequency.setValueAtTime(1700,t); f.frequency.exponentialRampToValueAtTime(320,t+.42);
+      g.gain.setValueAtTime(.09*v,t); g.gain.exponentialRampToValueAtTime(.001,t+.45);
+    }
+    s.connect(f); f.connect(g); s.start(t);
+  }catch(e){}
+}
+function bedStop(){
+  if(!bed) return;
+  try{ const t = bed.a.currentTime;
+    bed.wind.g.gain.setTargetAtTime(0,t,.3); bed.carve.g.gain.setTargetAtTime(0,t,.3);
+  }catch(e){}
+}
+
+/* ══ the field ════════════════════════════════════════════════════════════
+   Nothing is stored — every tree is a pure function of a cell index, so the
+   field is endless, the same each time you look at a spot, and costs nothing. */
+let SEED = 0;                                  // a fresh field every visit
+function rnd(i, j, s){
+  let n = (i * 73856093) ^ (j * 19349663) ^ ((s + SEED*17) * 83492791);
+  n = Math.imul(n ^ (n >>> 13), 1274126177); n ^= n >>> 16;
+  return (n >>> 0) / 4294967296;
+}
+function vnoise(x, y, s){                      // smooth value noise, for glades vs. stands
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf*xf*(3-2*xf), v = yf*yf*(3-2*yf);
+  const a = rnd(xi,yi,s),   b = rnd(xi+1,yi,s);
+  const c = rnd(xi,yi+1,s), d = rnd(xi+1,yi+1,s);
+  return (a*(1-u)+b*u)*(1-v) + (c*(1-u)+d*u)*v;
+}
+/* The ground descends at a gentle mean pitch with long rolls on top: it pitches
+   over and benches out the way open terrain does, so there is always a crest
+   ahead with something beyond it. The cross-slope terms matter as much — with
+   only a down-slope profile every contour is a level line on screen and the
+   field reads as a flat lake with trees on the far shore. */
+let SLOPE = 20 * Math.PI / 180, TANS = Math.tan(SLOPE);     // set by applyPitch()
+const R1A = 4.2, R1K = 0.0419, R2A = 0.95, R2K = 0.1013;
+const X1A = 2.3, X1KX = 0.030, X1KZ = 0.011;
+const X2A = 0.9, X2KX = 0.081, X2KZ = 0.026;
+function surfY(x, z){                               // world height of the snow
+  const f = featNear(x, z);
+  return -z*TANS + R1A*Math.sin(z*R1K) + R2A*Math.sin(z*R2K + 1.7)
+       + X1A*Math.sin(x*X1KX + z*X1KZ + 0.9)
+       + X2A*Math.sin(x*X2KX - z*X2KZ + 3.4)
+       + (f ? featW(f, x) * featP(f, featU(f, x, z)) : 0);
+}
+function surfDz(x, z){                              // dy/dz — negative going downhill
+  const f = featNear(x, z);
+  return -TANS + R1A*R1K*Math.cos(z*R1K) + R2A*R2K*Math.cos(z*R2K + 1.7)
+       + X1A*X1KZ*Math.cos(x*X1KX + z*X1KZ + 0.9)
+       - X2A*X2KZ*Math.cos(x*X2KX - z*X2KZ + 3.4)
+       + (f ? featW(f, x) * featPd(f, featU(f, x, z)) : 0);
+}
+function surfDx(x, z){                              // dy/dx — the cross-slope tilt
+  const f = featNear(x, z);
+  return X1A*X1KX*Math.cos(x*X1KX + z*X1KZ + 0.9) + X2A*X2KX*Math.cos(x*X2KX - z*X2KZ + 3.4)
+       + (f ? featDx(f, x, featU(f, x, z)) : 0);
+}
+
+/* ── things to float off ─────────────────────────────────────────────────
+   Two kinds, both part of the snow itself rather than objects standing on it:
+     jump — a drift that builds for ten metres and ends in a lip. You leave it
+            a little flatter than the hill and come down a second later.
+     drop — a long shelf standing proud of the hill that ends in six or seven
+            metres of cliff, with a boulder at each end of the ledge (see featAt).
+   Neither can hurt you and neither spans the field: each has soft shoulders
+   and sits in open snow, so you take it or ride round it.
+   One at most per FX × FZ cell, kept wholly inside its cell so that a point
+   only ever has to ask about the cell it is in. Lengths are metres along z
+   from the lip: Lr of run-in, F_FACE of face, Ls of ramp, La kept clear to land in. */
+const FX = 46, FZ = 130, F_FACE = 1.2;
+const featCache = new Map();
+// Each row of cells is slid sideways by its own amount, so the seams between
+// cells do not line up into feature-free lanes running down the hill.
+function featOff(cj){ return rnd(7, cj, 37) * FX; }
+function featCol(x, cj){ return Math.floor((x - featOff(cj)) / FX); }
+function featAt(ci, cj){
+  if(cj < 1) return null;                             // nothing in the first row
+  const key = ci * 100003 + cj;
+  let f = featCache.get(key);
+  if(f !== undefined) return f;
+  f = null;
+  if(rnd(ci, cj, 31) < 0.95){
+    const drop = rnd(ci, cj, 32) < 0.46;
+    /* A drop is a place, not a step cut in a plane — and it is never a hole.
+       Everything about it stands ABOVE the hill: the slope eases off into a
+       long shelf that ends up eight or nine metres proud of the ground around
+       it; the shelf ends in a band of cliff; and from the cliff's foot a
+       short, steep ramp runs down and melts into the hill at its own angle.
+       Nothing is dug out below, and nothing climbs back. You ride off the
+       top, the hill keeps falling away at the pitch it always had, and you
+       land when it catches up with you — on the steep, not in a hollow.
+       (It used to sink the landing five metres to buy the fall, with a
+       run-out climbing back to grade: a gully with a flat floor.)
+       The fall is sized to earn the air: two and a half seconds wants the
+       best part of ten metres to come down.
+         a  — how far the shelf stands above the slope at its edge
+         c  — the height of the cliff (so the cliff's foot is a - c above it)
+       Jumps are unchanged: a drift that builds to a lip and nothing after. */
+    const hw = drop ? 19 + 2*rnd(ci, cj, 33) : 6 + 3*rnd(ci, cj, 33);
+    const e  = drop ? 13 : 3;                         // shoulder width: a mound this tall needs long, easy sides
+    const a  = drop ? 8.4 + 1.2*rnd(ci, cj, 34) : 0.9 + 0.7*rnd(ci, cj, 34);
+    const c  = drop ? 5.5 + 1.5*rnd(ci, cj, 38) : 0;
+    const d  = drop ? c - a : 0;                      // where the face ends, below grade: negative, i.e. still above it
+    const Lr = drop ? 56 : 10, Ls = drop ? 18 : 0, La = drop ? 50 : 0;   // La: how far past the lip is kept clear to land in
+    const zLo = Lr + (drop ? 6 : 13), zHi = FZ - F_FACE - (drop ? La + 9 : 45);
+    /* The edge wanders: it runs at a slant across the fall line and bows in and
+       out along its length, as a ledge or a wind lip does. Never a ruled line. */
+    f = { key, drop, hw, e, a, d, c, Lr, Ls, La,
+          sk: (rnd(ci, cj, 44) - .5) * (drop ? 0.44 : 0.14),
+          w1: (drop ? 0.9 : 0.45) + 0.6*rnd(ci, cj, 45) * (drop ? 1 : 0.4), p1: rnd(ci, cj, 46) * 6.2832,
+          w2: (drop ? 0.35 : 0.18) + 0.25*rnd(ci, cj, 47) * (drop ? 1 : 0.4), p2: rnd(ci, cj, 48) * 6.2832,
+          x: featOff(cj) + ci*FX + hw + 1 + rnd(ci, cj, 35) * (FX - 2*hw - 2),
+          z: cj*FZ + zLo + rnd(ci, cj, 36) * Math.max(2, zHi - zLo) };
+  }
+  if(featCache.size > 6000) featCache.clear();
+  featCache.set(key, f);
+  return f;
+}
+let fLi = 1e9, fLj = 1e9, fLo = 0, fL = null;                // the last cell asked about: most askers stay put
+function featNear(x, z){
+  const cj = Math.floor(z / FZ);
+  if(cj !== fLj){ fLj = cj; fLo = featOff(cj); fLi = 1e9; }
+  const ci = Math.floor((x - fLo) / FX);
+  if(ci !== fLi){ fLi = ci; fL = featAt(ci, cj); }
+  return fL;
+}
+// How far down the hill the lip sits at this x, relative to f.z — and from that,
+// a point's distance past the lip, which is what the profile is a function of.
+function lipOff(f, dx){ return f.sk*dx + f.w1*Math.sin(dx*0.42 + f.p1) + f.w2*Math.sin(dx*0.95 + f.p2); }
+function lipOffD(f, dx){ return f.sk + f.w1*0.42*Math.cos(dx*0.42 + f.p1) + f.w2*0.95*Math.cos(dx*0.95 + f.p2); }
+function featU(f, x, z){ return z - f.z - lipOff(f, x - f.x); }
+function featDx(f, x, u){ return featWd(f, x) * featP(f, u) - featW(f, x) * featPd(f, u) * lipOffD(f, x - f.x); }
+function featW(f, x){                               // across: full height in the middle, soft shoulders
+  const dx = Math.abs(x - f.x), e = f.hw - f.e;
+  return dx >= f.hw ? 0 : dx <= e ? 1 : 0.5 + 0.5*Math.cos(Math.PI * (dx - e) / f.e);
+}
+function featWd(f, x){
+  const sx = x - f.x, dx = Math.abs(sx), e = f.hw - f.e;
+  return (dx >= f.hw || dx <= e) ? 0 : -0.5 * Math.PI / f.e * Math.sin(Math.PI * (dx - e) / f.e) * Math.sign(sx);
+}
+function featP(f, u){                               // along: build, face, and (for a drop) the ramp back to the hill
+  if(u <= -f.Lr) return 0;
+  if(u <= 0){
+    const t = 1 + u/f.Lr;
+    return f.drop ? f.a * t*t*(1.8 - 0.8*t) : f.a*t*t;                                // a shelf eases off; a drift kicks
+  }
+  if(u <= F_FACE){ const c = u/F_FACE; return f.a - (f.a + f.d) * c*c*(3 - 2*c); }
+  const v = u - F_FACE;
+  if(!f.drop || v >= f.Ls) return 0;
+  const t = 1 - v/f.Ls; return -f.d * t*t;                                            // sheerest at the cliff's foot, gone by the end
+}
+function featPd(f, u){
+  if(u <= -f.Lr) return 0;
+  if(u <= 0){
+    const t = 1 + u/f.Lr;
+    return f.drop ? f.a * t*(3.6 - 2.4*t) / f.Lr : 2*f.a*t / f.Lr;
+  }
+  if(u <= F_FACE){ const c = u/F_FACE; return -(f.a + f.d) * 6*c*(1-c) / F_FACE; }
+  const v = u - F_FACE;
+  if(!f.drop || v >= f.Ls) return 0;
+  return 2 * f.d * (1 - v/f.Ls) / f.Ls;
+}
+// Is this spot on something's run-in or landing? Trees and loose rocks keep off those.
+function featKeepsClear(f, x, z){
+  const u = z - f.z;
+  return Math.abs(x - f.x) < f.hw + 2.5 && u > -(f.drop ? 16 : f.Lr + 8) && u < F_FACE + (f.drop ? f.La + 8 : 40);
+}
+function surfTan(x, z){ return Math.max(0.05, -surfDz(x, z)); }   // fall per metre
+
+/* How much further down than the snow ahead the rider looks. Less than 1.0
+   used: this is a field, not a face, and more horizon in frame is most of what
+   makes it feel big. */
+const EXCESS = 0.07;
+const DRAW_D = 210;                                 // how far trees are drawn (m)
+const SP = 12;                                      // cell size (m)
+
+function rockAt(i, j, z0){
+  const r2 = rnd(i,j,12), r3 = rnd(i,j,13);
+  const rr = 0.45 + 0.75*r2*r2;                             // half-width, metres
+  return {
+    key: i + ',' + j,
+    x: i*SP + (rnd(i,j,14) - .5) * SP * 0.8,
+    z: z0   + (rnd(i,j,15) - .5) * SP * 0.8,
+    rock: true,
+    h:  rr * (0.55 + 0.5*r3),                               // squat: wider than tall
+    cr: rr,
+    tr: rr * 0.68,                                          // collision half-width
+    tint: rnd(i,j,16)
+  };
+}
+
+/* Stands and meadows. A slow noise field decides where trees gather; between
+   the stands the snow is simply open, with the odd loner or boulder so that
+   an empty stretch still has something to steer by. `soft` is a sapling
+   buried to its tips — you ride straight through those. */
+function treeRaw(i, j){
+  const z0 = j * SP;
+  const open = clamp((z0 - 16) / 44, 0, 1);                  // clear snow to drop into
+  const dens = vnoise(i*0.085, j*0.070, 7);
+  /* About 22 trees a hectare: stands over two-fifths of the field, open
+     meadow over another two-fifths. Twice the first cut, and still easy — a
+     rider steering a fifth of the time threads all of it. */
+  const stand = clamp((dens - 0.40) / 0.26, 0, 1);
+  const p = (0.07 + 0.66*stand*stand) * open;
+  if(rnd(i,j,1) >= p){
+    if(rnd(i,j,11) < 0.022 * open) return rockAt(i, j, z0);
+    return null;
+  }
+  const r2 = rnd(i,j,2), r3 = rnd(i,j,3), r4 = rnd(i,j,4);
+  const soft = r2 < 0.15;
+  const h  = soft ? 1.1 + 1.7*r3 : 5.0 + 13.0*Math.pow(r3, 1.3);
+  return {
+    key: i + ',' + j,
+    x: i*SP + (r4 - .5) * SP * 0.78,
+    z: z0   + (rnd(i,j,5) - .5) * SP * 0.78,
+    h, soft,
+    cr: soft ? h*0.42 : h*(0.135 + 0.05*rnd(i,j,8)),         // crown radius: spires, some fuller
+    tr: soft ? 0.10   : 0.11 + h*0.024,                      // trunk radius
+    tint: rnd(i,j,6)
+  };
+}
+
+/* What stands in cell (i, j) once the jumps and drops have had their say: a
+   tree or loose rock on a run-in or landing is simply not there, and each end
+   of a drop's ledge gets a boulder of its own — the same boulders as anywhere
+   else, so they are drawn, shadowed and ridden through like the rest. */
+function treeAt(i, j){
+  const cx = i*SP, cz = j*SP, h = SP/2;
+  const t = treeRaw(i, j);
+  const near = [];                                   // a tree cell can straddle up to four feature cells
+  for(let n=0;n<4;n++){
+    const fj = Math.floor((cz + (n & 2 ? h : -h)) / FZ);
+    const f = featAt(featCol(cx + (n & 1 ? h : -h), fj), fj);
+    if(!f || near.includes(f)) continue;
+    near.push(f);
+  }
+  if(!t) return null;
+  for(const f of near) if(featKeepsClear(f, t.x, t.z)) return null;
+  return t;
+}
+
+/* ══ the light ════════════════════════════════════════════════════════════
+   One low sun, ahead of you and off to the left. Everything that gives the
+   snow its shape hangs off this: which rolls are bright and which are blue,
+   the long shadows the trees throw back up the hill toward you, the lit edge
+   of every crown, and the glitter in the snow on the sun's side. */
+const SUN_AZ = -0.62, SUN_EL = 0.40;                 // radians: ~35° left of the fall line, ~23° up
+const SUNV = [Math.sin(SUN_AZ)*Math.cos(SUN_EL), Math.sin(SUN_EL), Math.cos(SUN_AZ)*Math.cos(SUN_EL)];
+const SHX = -Math.sin(SUN_AZ) / Math.tan(SUN_EL);    // metres of shadow per metre of height
+const SHZ = -Math.cos(SUN_AZ) / Math.tan(SUN_EL);
+const SHLEN = Math.hypot(SHX, SHZ);
+
+/* ══ state ════════════════════════════════════════════════════════════════ */
+const mouse = { x: W/2, y: H*0.6 };
+/* Three ways to steer, and whichever you touched last is the one in use.
+   thumb / keys: hold a side to turn that way.  mouse: look where you want to go. */
+const ctl = { src: matchMedia('(pointer: coarse)').matches ? 'thumb' : 'mouse',
+              touches: new Map(), kl: false, kr: false, u: 0 };
+function steerInput(){
+  let l = ctl.kl, r = ctl.kr;
+  for(const s of ctl.touches.values()){ if(s < 0) l = true; else r = true; }
+  return (r ? 1 : 0) - (l ? 1 : 0);          // both thumbs down: straight on
+}
+
+function newRun(){
+  SEED = (Math.random() * 99991) | 0;
+  featCache.clear(); fLi = fLj = 1e9;
+  S = {
+    x: 0, z: 0, yaw: 0, v: 3.5, turn: 0, y: 0, spd: 0,
+    air: false, airT: 0, airH: 0, vy: 0, sq: 0, sqv: 0, ext: 0, airs: 0, lastAir: 0, lastAirAt: -9, rigRel: 0.158, rigLat: 0,
+    eye:{ x: W/2, y: H*0.6, vx: 0, vy: 0 },
+    dist: 0, t: 0, rt: 0, bob: 0, drawDist: DRAW_D,
+    spray: [], flakes: [], hitKeys: new Set()
+  };
+  for(let i=0;i<46;i++) S.flakes.push({
+    x:(Math.random()-.5)*36, y:(Math.random()-.5)*20, z: 1 + Math.random()*34,
+    r: .35 + Math.random()*.9
+  });
+  S.y = surfY(0, 0);
+  const p0 = Math.atan(TANS) + EXCESS;
+  cam = { x:0, y:0, z:0, yaw:0, sy:0, cy:1, hz:H*0.44, roll:0, rollY:H*0.4,
+          pitch:p0, sp:Math.sin(p0), cp:Math.cos(p0), sky:undefined };
+  mouse.x = W/2; mouse.y = H*0.6; ctl.u = 0;
+  // Leave the camera complete, never half-built: render() needs the skyline
+  // that only updateCamera produces.
+  updateCamera(0);
+  gatherVisible();
+}
+
+/* ══ input ════════════════════════════════════════════════════════════════ */
+function toStage(e){
+  const r = CV.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+}
+const sideOf = e => e.clientX < innerWidth / 2 ? -1 : 1;
+CV.addEventListener('pointerdown', e => {
+  if(e.pointerType === 'mouse'){ ctl.src = 'mouse'; const p = toStage(e); mouse.x = p.x; mouse.y = p.y; return; }
+  e.preventDefault();
+  ctl.src = 'thumb'; ctl.touches.set(e.pointerId, sideOf(e));
+  try{ CV.setPointerCapture(e.pointerId); }catch(_){}
+});
+CV.addEventListener('pointermove', e => {
+  if(e.pointerType === 'mouse'){
+    if(ctl.src !== 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) < 2) return;
+    ctl.src = 'mouse'; const p = toStage(e); mouse.x = p.x; mouse.y = p.y; return;
+  }
+  if(ctl.touches.has(e.pointerId)) ctl.touches.set(e.pointerId, sideOf(e));   // a thumb can slide across
+});
+const liftTouch = e => ctl.touches.delete(e.pointerId);
+CV.addEventListener('pointerup', liftTouch);
+CV.addEventListener('pointercancel', liftTouch);
+CV.addEventListener('lostpointercapture', liftTouch);
+CV.addEventListener('contextmenu', e => e.preventDefault());
+
+addEventListener('keydown', e => {
+  const k = e.key;
+  if(k === 'ArrowLeft' || k === 'a' || k === 'A'){ ctl.kl = true; ctl.src = 'keys'; e.preventDefault(); }
+  else if(k === 'ArrowRight' || k === 'd' || k === 'D'){ ctl.kr = true; ctl.src = 'keys'; e.preventDefault(); }
+  else if(k === ' ' || k === 'Escape' || k === 'p' || k === 'P' || k === 'Enter'){
+    if(e.repeat) return;
+    e.preventDefault();
+    if(mode === 'ride'){ if(k !== 'Enter') pause(); } else begin();
+  }
+});
+addEventListener('keyup', e => {
+  const k = e.key;
+  if(k === 'ArrowLeft' || k === 'a' || k === 'A') ctl.kl = false;
+  else if(k === 'ArrowRight' || k === 'd' || k === 'D') ctl.kr = false;
+});
+// Put the phone down, switch tabs, take a call: the field waits for you.
+document.addEventListener('visibilitychange', () => { if(document.hidden && mode === 'ride') pause(); });
+addEventListener('blur', () => { ctl.kl = ctl.kr = false; ctl.touches.clear(); });
+document.getElementById('pauseBtn').addEventListener('click', () => pause());
+
+/* ══ projection ═══════════════════════════════════════════════════════════ */
+function proj(wx, wy, wz){
+  const dx = wx - cam.x, dz = wz - cam.z;
+  const cz =  dx*cam.sy + dz*cam.cy;                 // along the direction of travel
+  if(cz < 0.55) return null;
+  return screenOf({ cz, cx: dx*cam.cy - dz*cam.sy, cy: wy - cam.y });
+}
+// The world is drawn rolled about the horizon (a head tilt), so anything that
+// has to line up with what the rider *sees* goes through this.
+function rollPt(px, py){
+  const c = Math.cos(cam.roll), s = Math.sin(cam.roll), dx = px - W/2, dy = py - cam.rollY;
+  return { x: W/2 + dx*c - dy*s, y: cam.rollY + dx*s + dy*c };
+}
+// Camera-space form, so a point can be clipped against the near plane before
+// it is flattened to the screen.
+function projRaw(wx, wy, wz){
+  const dx = wx - cam.x, dz = wz - cam.z;
+  return { cz: dx*cam.sy + dz*cam.cy, cx: dx*cam.cy - dz*cam.sy, cy: wy - cam.y };
+}
+/* A real pitch rotation, not a shifted horizon: rotating the camera down puts
+   a tree's top at a smaller forward distance than its base, so it is magnified
+   and splays away from centre — the keystone in any photo shot down a slope. */
+function screenOf(c){
+  const cy2 =  c.cy*cam.cp + c.cz*cam.sp;
+  const cz2 = -c.cy*cam.sp + c.cz*cam.cp;
+  const k = F / Math.max(cz2, 0.45);
+  return { sx: W/2 + c.cx*k, sy: H/2 - cy2*k, k, cz: c.cz, cx: c.cx };
+}
+
+let visible = [];               // trees in frame this tick, far → near
+let lips = [];                  // the edges of jumps and drops in frame, far → near
+function gatherVisible(){
+  visible.length = 0;
+  const far = S.drawDist;
+  const j0 = Math.floor((S.z - 28) / SP), j1 = Math.ceil((S.z + far) / SP);
+  const lat = far * 1.15;
+  const i0 = Math.floor((S.x - lat) / SP), i1 = Math.ceil((S.x + lat) / SP);
+  for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
+    const t = treeAt(i,j); if(!t) continue;
+    const base = projRaw(t.x, surfY(t.x, t.z), t.z);
+    if(base.cz < 0.55 || base.cz > far) continue;
+
+    /* The trunk is vertical in the world; the pitched camera is what tips it.
+       Its top sits at a smaller *rotated* depth than its base, so guard that
+       depth — a tall tree close by would otherwise cross behind the lens and
+       smear across the frame. Shortening it is invisible and always safe.   */
+    const z0 = -base.cy*cam.sp + base.cz*cam.cp;
+    let hEff = t.h;
+    if(cam.sp > 1e-4){
+      const hMax = (z0 - Math.max(0.9, z0*0.34)) / cam.sp;
+      if(hMax < hEff) hEff = Math.max(0, hMax);
+    }
+    const p = screenOf(base);
+    const q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + hEff });
+
+    const halfW = Math.max(p.k, q.k) * t.cr * 1.5 + 8;
+    if(Math.min(p.sx,q.sx) < -halfW - 140 || Math.max(p.sx,q.sx) > W + halfW + 140) continue;
+
+    /* Terrain occlusion. The ground is painted as one silhouette fill, so a
+       tree drawn full-length gets pasted ON TOP of any nearer crest that
+       should hide its base — a tree standing on snow that is not under it,
+       which is the one remaining artifact that genuinely reads as floating.
+       Compare against the highest ground strictly NEARER than the tree (the
+       global silhouette is useless here: it includes ground beyond the tree,
+       which can never occlude it). Fully hidden trees are dropped — so they
+       stop pulling the eye too; a hidden base is clipped to the crest line. */
+    if(cam.silPre){
+      const oc = Math.round((p.sx + SILPAD) / SILW);
+      if(oc >= 0 && oc < SILN){
+        let k = -1; while(k+1 < NSLAB && SLB[k+1] <= p.cz - 4) k++;
+        if(k >= 0){
+          const occY = cam.silPre[oc*NSLAB + k];
+          if(occY < 1e8 && p.sy > occY + 2){
+            if(q.sy > occY + 1) continue;      // wholly behind the crest
+            t.clipY = occY + 1;                // only the part above it shows
+          }
+        }
+      }
+    }
+
+    t.p = p; t.q = q;
+    // the visual centre of mass, and its apparent size — one definition shared
+    // by the drawing, the fixation ring and the pull on the eye
+    t.mx = p.sx + (q.sx - p.sx) * 0.55;
+    t.my = p.sy + (q.sy - p.sy) * 0.55;
+    t.R  = Math.max(4, lerp(p.k, q.k, 0.55) * t.cr);
+    visible.push(t);
+  }
+  visible.sort((a,b) => b.p.cz - a.p.cz);
+  gatherLips();
+}
+/* The edge of each jump and drop, as a line of points along its lip. The mesh
+   the snow is painted with is far too coarse to hold a one-metre face, so the
+   edge itself is drawn on top (see drawLip). */
+const LIP_D = 170, LIP_N = 60;
+/* The rock along a drop's edge. Every drop has it, and it is the same rock
+   every time you look: a few outcrops of the ledge standing up through the
+   snow, with clear snow between them wide enough to ride off without a
+   thought. That is how you read the edge from up the hill — the stone marks
+   it, the white between the stone is the way through. */
+function lipRocks(f){
+  if(f.rocks) return f.rocks;
+  const R = dice(f.key * 31 + 7), out = [];
+  const lim = f.hw - f.e*0.62;                        // between the two end boulders, where the shelf stands at full height
+  let x = -lim + 0.6 + 2.2*R(), rock = R() < 0.55;
+  while(x < lim - 1.0){
+    if(rock){
+      const n = 1 + Math.floor(R() * 3.6);            // one to four stones, shoulder to shoulder
+      for(let q=0; q<n && x < lim; q++){
+        const rr = 0.38 + 0.44*R();
+        x += rr*0.72;
+        // set back by its own girth and a little more: one that straddled the brink hung half its body out over the drop
+        out.push({ dx: x, u: -(rr*1.05 + 0.2 + 0.45*R()), rr, tint: R(), seed: 3 + Math.floor(R()*60) });
+        x += rr*0.72;
+      }
+    } else x += 3.4 + 3.0*R();                        // never less than a good board-length-and-a-half of clear snow
+    rock = !rock;
+  }
+  /* And a bigger one on each shoulder, where the shelf starts to fall away to
+     the side. (These used to be placed with the trees, and so were drawn in
+     among them by distance — which put the edge's white rim across the face
+     of any that stood beyond its middle.) */
+  for(const side of [-1, 1]) out.push({ dx: side*(f.hw - f.e*0.5), u: -1.9, rr: 1.05 + 0.35*R(), tint: R(), seed: 3 + Math.floor(R()*60) });
+  return f.rocks = out;
+}
+function gatherLips(){
+  lips.length = 0;
+  const j0 = Math.floor((S.z - 4) / FZ), j1 = Math.floor((S.z + LIP_D) / FZ);
+  for(let j=j0;j<=j1;j++) for(let i=featCol(S.x - LIP_D*1.2, j), i1=featCol(S.x + LIP_D*1.2, j); i<=i1; i++){
+    const f = featAt(i, j); if(!f) continue;
+    const c = projRaw(f.x, 0, f.z);
+    // an edge runs at a slant: its middle can be behind you while one end is still ahead
+    if(c.cz < -12 || c.cz > LIP_D || Math.abs(c.cx) > Math.max(c.cz, 0)*1.6 + 30) continue;
+    const pts = [];
+    let seen = 0;
+    for(let n=0;n<=LIP_N;n++){
+      const x = f.x - f.hw + 2*f.hw*n/LIP_N;
+      const z = f.z + lipOff(f, x - f.x);
+      const p = proj(x, surfY(x, z), z);
+      if(!p){ pts.push(null); continue; }
+      p.w = featW(f, x); p.hid = groundHidden(p);
+      if(!p.hid && p.sx > -40 && p.sx < W + 40) seen++;
+      pts.push(p);
+    }
+    if(!seen) continue;
+    const rocks = [];
+    if(f.drop) for(const k of lipRocks(f)){
+      const x = f.x + k.dx, z = f.z + lipOff(f, k.dx) + k.u;
+      const base = projRaw(x, surfY(x, z), z);
+      if(base.cz < 0.7 + k.rr*0.8 || base.cz > LIP_D) continue;   // under your board now, or too far to matter
+      const h = k.rr * 0.9;
+      const p = screenOf(base), q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + h });
+      // behind a nearer roll of the hill: gone if all of it is, cut off at the crest if only its foot is
+      let clipY;
+      const oc = Math.round((p.sx + SILPAD) / SILW);
+      if(cam.silPre && oc >= 0 && oc < SILN){
+        let s = -1; while(s+1 < NSLAB && SLB[s+1] <= p.cz - 4) s++;
+        const occY = s >= 0 ? cam.silPre[oc*NSLAB + s] : 1e9;
+        if(occY < 1e8 && p.sy > occY + 2){ if(q.sy > occY + 1) continue; clipY = occY + 1; }
+      }
+      rocks.push({ key: 'r', seed: k.seed, dark: true, rock: true, x, z, h, cr: k.rr, tr: k.rr*0.68, tint: k.tint,
+                   p, q, clipY, R: Math.max(1.5, lerp(p.k, q.k, 0.55) * k.rr) });
+    }
+    rocks.sort((a, b) => b.p.cz - a.p.cz);
+    lips.push({ f, cz: c.cz, pts, rocks });
+  }
+  lips.sort((a,b) => b.cz - a.cz);
+}
+// The shadows the edge rock throws back toward you: laid on the snow with the trees' (see drawGround).
+function drawLipShadows(){
+  for(const L of lips){
+    if(!L.rocks.length || L.cz > 110) continue;
+    ctx.fillStyle = `rgba(70,104,170,${lerp(0.36, 0.14, clamp(L.cz / 110, 0, 1))})`;
+    ctx.beginPath();
+    for(const t of L.rocks) shadowPath(shadowSamples(t, 6), 1.05);
+    ctx.fill();
+  }
+}
+
+/* ══ update ═══════════════════════════════════════════════════════════════ */
+function updateCamera(dt){
+  S.bob += (mode === 'ride' ? S.v * 0.20 : 1.0) * dt;              // a slow rise and fall: powder floats, it does not jog
+  cam.x = S.x; cam.z = S.z;
+  cam.y = S.y + EYE + Math.sin(S.bob)*0.022*(1 - S.ext) + S.sq;      // S.sq: knees soaking up a landing
+  cam.yaw = S.yaw;
+  cam.sy = Math.sin(cam.yaw); cam.cy = Math.cos(cam.yaw);
+  // How far down the pitch you are looking. A rider on a 31° slope does not
+  // stare at the horizon — they look down the fall line, and that camera angle
+  // is what makes the trees splay and the snow fill the frame.
+  /* A rider does not track the surface angle under their feet — they pick a
+     spot down the hill and look at it. Aiming at the snow LOOK_D ahead is both
+     what people actually do and self-smoothing: a rollover averages over the
+     whole span instead of snapping the view down 20° at the lip. */
+  const LOOK_D = 24;
+  /* …but only snow you can SEE. Out on a shelf the snow LOOK_D ahead is at the
+     bottom of a cliff, hidden behind the edge, and aiming at it tipped the
+     whole view down until the shelf stood up like a wall. So take the flattest
+     line of sight to any of a few spots ahead: over open slope that is the far
+     one, as before; coming up to an edge it is the edge itself, and the view
+     only tips over once you are at it. */
+  const sight = d => Math.atan(((S.y + EYE) - surfY(S.x, S.z + d)) / d);
+  const aim = Math.min(sight(9), sight(12), sight(15), sight(18), sight(21), sight(LOOK_D));
+  S.gazeRef = clamp(cam.skyMed === undefined ? H*0.62 : cam.skyMed + 190, 120, H-90);
+  const look  = (S.eye.y - S.gazeRef) * 0.00050;
+  // the bob goes in as an angle too, so the drawn horizon can never drift
+  // apart from the projected one
+  const nod = Math.sin(S.bob*2) * 2.6 / F * (1 - S.ext);
+  /* Off a big cliff the snow LOOK_D ahead is a long way down, and aiming at it
+     tips the view until there is nothing in it but snow — and with no horizon
+     there is no telling how high you are. So in the air the head only goes so
+     far: the sky stays along the top of the frame, and the ground falls away
+     beneath it. */
+  /* …and it goes that far BEFORE the edge, not at it. Left alone, the last
+     nine metres of a shelf tipped the view right over to stare at the landing
+     — the whole frame swung down as if you had already gone — and then came
+     back up to the in-the-air limit as you actually left. So the limit comes
+     in over the run to the brink, and the view you ride off with is the view
+     you fly with. */
+  let brink = 0;
+  { const bf = featNear(S.x, S.z);
+    if(bf && bf.drop){ const u = featU(bf, S.x, S.z); if(u < 3) brink = clamp((u + 26) / 14, 0, 1) * clamp(featW(bf, S.x) * 3, 0, 1); } }
+  const held = Math.max(S.ext, brink);
+  const want = clamp(aim + EXCESS + look + 0.07*held, 0.02, lerp(1.0, 0.64, held));   // in the air you spot the landing
+  // and the head still lags the terrain a little
+  /* The nod is laid over the eased pitch, not fed into it. Fed in, a small
+     push every frame piled up into a swing of a dozen pixels, twice a second,
+     for the whole ride — the one thing in the picture that never sat still. */
+  cam.pitch0 = (cam.pitch0 === undefined || cam.pitch === undefined) ? want
+             : cam.pitch0 + (want - cam.pitch0) * (1 - Math.exp(-dt/0.36));
+  cam.pitch = cam.pitch0 + nod;
+  cam.sp = Math.sin(cam.pitch); cam.cp = Math.cos(cam.pitch);
+  cam.hz = H/2 - F*Math.tan(cam.pitch);       // the TRUE horizon, usually off-screen
+
+  /* Where the snow stops. On a descending slope the surface no longer reaches
+     the horizon — it vanishes along its own line, and a roll in front of you
+     cuts the view shorter still. This skyline is emphatically NOT a horizontal
+     line: the ground only varies with z, but once you are yawed across the fall
+     line a constant-z contour runs diagonally down the screen, and a far bench
+     can stand above a near crest. So sample the actual view frustum and keep
+     the highest ground per screen column. */
+  const sil = cam.sil || (cam.sil = new Float32Array(SILN));
+  sil.fill(1e9);
+  const silPre = cam.silPre || (cam.silPre = new Float32Array(SILN * NSLAB));
+  silPre.fill(1e9);
+  /* Lateral resolution matters more than it looks: the screen gap between two
+     adjacent samples works out to ~1000/SILL px *regardless of distance* (the
+     sampled width and the projection scale both go as f, so they cancel), so
+     one density covers every range. At 13 samples the gap was ~90 px — wider
+     than a column — columns kept stale values, the fill stopped short and
+     half the trees stood above the snow. Sample past drawDist too: the ground
+     nearest the vanishing line is the highest on screen, and trees stop well
+     before it. */
+  const SILL = 128;
+  for(let fi = 0; fi < 48; fi++){
+    const f = 2.5 * Math.pow(1.13, fi);                 // dense near, sparse far
+    if(f > 650) break;
+    // Sweep wider than the strict frustum: a tree can sit well outside it and
+    // still project into frame, and any column the sweep misses keeps a stale
+    // value that leaves that tree standing above the snow.
+    const halfL = f * 2.1 + 8;
+    let slab = 0; while(slab < NSLAB-1 && f > SLB[slab]) slab++;
+    for(let li = 0; li <= SILL; li++){
+      const l = -halfL + (2*halfL) * (li/SILL);
+      const wx = S.x + f*cam.sy + l*cam.cy;
+      const wz = S.z + f*cam.cy - l*cam.sy;
+      const p = proj(wx, surfY(wx, wz), wz);
+      if(!p) continue;
+      const c = Math.round((p.sx + SILPAD) / SILW);
+      if(c < 0 || c >= SILN) continue;
+      if(p.sy < sil[c]) sil[c] = p.sy;
+      const si = c*NSLAB + slab;
+      if(p.sy < silPre[si]) silPre[si] = p.sy;
+    }
+  }
+  /* The sweep steps out in distance by an eighth at a time, and a brink is
+     the one place the ground stops dead: the highest snow it found on a shelf
+     was wherever its last step before the edge happened to fall, so the top
+     of every drop bobbed up and down as you rode at it. The edges are known
+     exactly — lay them in. */
+  { const j0 = Math.floor((S.z - 4) / FZ), j1 = Math.floor((S.z + LIP_D) / FZ);
+    for(let j=j0;j<=j1;j++) for(let i=featCol(S.x - LIP_D*1.2, j), i1=featCol(S.x + LIP_D*1.2, j); i<=i1; i++){
+      const f = featAt(i, j); if(!f) continue;
+      let A = null;
+      for(let n=0;n<=LIP_N;n++){
+        const x = f.x - f.hw + 2*f.hw*n/LIP_N, z = f.z + lipOff(f, x - f.x);
+        const B = proj(x, surfY(x, z), z);
+        if(A && B){
+          let slab = 0; const fz = Math.min(A.cz, B.cz); while(slab < NSLAB-1 && fz > SLB[slab]) slab++;
+          const ca = (A.sx + SILPAD) / SILW, cb = (B.sx + SILPAD) / SILW;
+          const c0 = Math.max(0, Math.ceil(Math.min(ca, cb))), c1 = Math.min(SILN-1, Math.floor(Math.max(ca, cb)));
+          for(let c=c0;c<=c1;c++){
+            const t = cb === ca ? 0 : (c - ca) / (cb - ca), sy = A.sy + (B.sy - A.sy)*t;
+            if(sy < sil[c]) sil[c] = sy;
+            if(sy < silPre[c*NSLAB + slab]) silPre[c*NSLAB + slab] = sy;
+          }
+        }
+        A = B;
+      }
+    }
+  }
+  // prefix-min across slabs, so silPre[c][k] covers ALL ground nearer than SLB[k]
+  for(let c=0;c<SILN;c++){
+    const b = c*NSLAB;
+    for(let k=1;k<NSLAB;k++) if(silPre[b+k-1] < silPre[b+k]) silPre[b+k] = silPre[b+k-1];
+  }
+  // fill columns nothing landed in, so the outline stays continuous
+  let last = 1e9;
+  for(let c=0;c<SILN;c++){ if(sil[c] > 1e8) sil[c] = last; else last = sil[c]; }
+  last = 1e9;
+  for(let c=SILN-1;c>=0;c--){ if(sil[c] > 1e8) sil[c] = last; else last = sil[c]; }
+  /* A separate, smoothed copy for DRAWING. The raw per-column minima are what
+     occlusion must use — they are the honest ground — but drawing them as a
+     polyline shows every column boundary as a step, and a hard turn swings the
+     contour diagonally so those steps line up into visible stair-stepping
+     along the snow edge. Two light box passes take the jaggies out without
+     moving the line more than a pixel or two. */
+  const draw = cam.silDraw || (cam.silDraw = new Float32Array(SILN));
+  for(let c=0;c<SILN;c++) draw[c] = sil[c];
+  for(let pass=0; pass<2; pass++){
+    let prev = draw[0];
+    for(let c=1;c<SILN-1;c++){
+      const cur = draw[c];
+      draw[c] = (prev + cur*2 + draw[c+1]) * 0.25;
+      prev = cur;
+    }
+  }
+
+  let sky = 1e9;
+  for(let c=0;c<SILN;c++) if(sil[c] < sky) sky = sil[c];
+  cam.sky = sky > 1e8 ? H*0.4 : sky;
+  /* The minimum is the highest ground *anywhere* across the frame, which when
+     you are yawed across the fall line is often far off the top of the screen.
+     Anything anchored to it — sky gradient, distant ridges, the gaze reference
+     — then gets shoved out of frame, leaving a flat pale wash with no tonal
+     break where the snow ends, and trees standing on an invisible edge. Use a
+     representative on-screen boundary for those instead. */
+  const srt = Array.prototype.slice.call(sil).sort((a,b) => a-b);
+  /* The middle of the snow's edge is a median, and a median steps: one more
+     column tips over a crest and it jumps several pixels in a frame, taking
+     the sky and every mountain with it. So it is carried as an offset from
+     the true horizon — which moves smoothly with the head — and that offset
+     is eased. */
+  const skyRaw = clamp(srt[srt.length >> 1], -60, H - 40) - cam.hz;
+  cam.skyOff = cam.skyOff === undefined ? skyRaw : cam.skyOff + (skyRaw - cam.skyOff) * (1 - Math.exp(-dt/0.25));
+  cam.skyMed = clamp(cam.hz + cam.skyOff, -60, H - 40);
+  cam.rollY = clamp(cam.skyMed, 0, H);        // roll about what you can see
+  cam.roll = clamp(-S.turn*0.26, -.15, .15);            // lean into the turn
+}
+
+let VMAX     = 12;      // m/s across the map on the mean pitch, pointed straight down it
+/* How much hill. Not levels to clear — the same field, the same trees, the
+   same jumps and drops, tipped further over. A steeper hill fills more of the
+   frame with snow, drops away faster under every air, and runs a little
+   quicker; nothing else about it is harder. */
+const PITCHES = [
+  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 12.0 },
+  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 13.4 },
+  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 14.8 } ];
+function pitchOf(){ return PITCHES.find(q => q.id === pitch) || PITCHES[1]; }
+function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; }
+applyPitch();
+const THUMB_A = 0.30;   // how far a held thumb turns your head (rad)
+const GRAV   = 9.0;     // what decides whether the snow has fallen away from you
+const AIR_G  = 6.2;     // what pulls you back once it has: two thirds of the real thing — a little float, but you FALL
+const POP    = 1.5;     // m/s of spring off the lip
+
+function update(dt){
+  S.t += dt;
+  updateCamera(dt);
+  gatherVisible();
+
+  /* ── 1. where you are looking ────────────────────────────────────────────
+     Thumbs and keys do not steer the board directly: holding a side eases your
+     gaze over that way, and the board follows the gaze exactly as it does for
+     the mouse. One model, so the turn has the same lazy shape however it was
+     asked for. */
+  if(ctl.src !== 'mouse'){
+    const want = mode === 'ride' ? steerInput() : 0;
+    ctl.u += (want - ctl.u) * (1 - Math.exp(-dt / (want ? 0.34 : 0.24)));
+    mouse.x = W/2 + F * Math.tan(ctl.u * THUMB_A);
+    mouse.y = S.gazeRef || H*0.6;
+  }
+  const E = S.eye;
+  const ix = clamp(mouse.x, 30, W-30), iy = clamp(mouse.y, 30, H-30);
+  E.vx += (140 * (ix - E.x) - 22 * E.vx) * dt;      // a damped spring: eyes do not snap
+  E.vy += (140 * (iy - E.y) - 22 * E.vy) * dt;
+  E.x = clamp(E.x + E.vx*dt, -60, W+60);
+  E.y = clamp(E.y + E.vy*dt, 20, H-10);
+
+  if(mode !== 'ride'){ updateFx(dt); return; }
+  S.rt += dt; hintT += dt;
+
+  /* ── 2. the board goes where the eye goes ────────────────────────────────
+     The true angle to the gaze through the lens, not a pixel offset. Turns are
+     slow to start and slow to finish, and when you ask for nothing the fall
+     line quietly takes the nose back downhill — let go and you just glide. */
+  const aX = Math.atan2(E.x - W/2, F);
+  const wMax = Math.min(0.85, 1.55 * 13 / (8 + S.v));
+  const want = S.air ? 0 : clamp(aX * 2.3, -wMax, wMax);          // in the air the board has nothing to turn on
+  S.turn += (want - S.turn) * (1 - Math.exp(-dt/0.30));
+  if(!S.air){
+    S.yaw = clamp(S.yaw + S.turn*dt, -0.95, 0.95);
+    S.yaw -= S.yaw * (1 - Math.exp(-dt * 0.28));
+  }
+
+  /* ── 3. speed: the pitch under you, eased off by the turn ────────────────
+     No acceleration over time and nothing to outrun — it gathers a little over
+     a roll and gives it back on the bench below. */
+  if(!S.air){
+    const steep = Math.sin(Math.atan(surfTan(S.x, S.z))) / Math.sin(SLOPE);
+    const target = VMAX * (0.45 + 0.55 * Math.cos(S.yaw)) * clamp(steep, 0.62, 1.32);
+    S.v += ((target - S.v) * 0.50 - Math.abs(S.turn) * S.v * 0.26) * dt;
+    S.v = clamp(S.v, 2.2, VMAX * 1.4);
+  }
+
+  const px = S.x, pz = S.z;
+  S.x += S.v * Math.sin(S.yaw) * dt;
+  S.z += S.v * Math.cos(S.yaw) * dt;
+  S.dist += S.v * dt;
+
+  /* ── 3b. the snow under you, or not ──────────────────────────────────────
+     Nothing decides that you are jumping. Each step asks one thing: would
+     falling freely leave you above the snow? Over a roll, no — the ground
+     never drops away faster than you can follow it. Off a lip it does, and
+     you fly until it comes back up to meet you. Landings cost nothing: the
+     knees take it, the snow goes up, and you ride on. */
+  const yg = surfY(S.x, S.z);
+  if(!S.air){
+    const yff = S.y + S.vy*dt - 0.5*GRAV*dt*dt;
+    if(dt > 0 && yff > yg + 0.03){
+      S.air = true; S.airT = 0; S.airH = 0;
+      S.vy += POP; S.y += S.vy*dt;
+      puff(-1, 7); puff(1, 7);                       // snow comes off the lip with you
+    }
+    else { if(dt > 0) S.vy = (yg - S.y) / dt; S.y = yg; }
+  } else {
+    S.airT += dt;
+    S.vy -= AIR_G*dt;
+    S.y += S.vy*dt;
+    S.airH = Math.max(S.airH, S.y - yg);
+    if(S.y <= yg){
+      const follow = S.v * (surfDz(S.x, S.z)*Math.cos(S.yaw) + surfDx(S.x, S.z)*Math.sin(S.yaw));
+      const imp = Math.max(0, follow - S.vy);          // how hard the snow came up, m/s
+      S.y = yg; S.vy = follow; S.air = false;
+      if(S.airT > 0.22){
+        S.airs++;
+        S.sqv -= Math.min(3.6, 0.55 * imp);
+        S.lastAir = S.airT; S.lastAirAt = S.rt;
+        const n = Math.round(clamp(10 + imp*4.5, 12, 40));
+        puff(-1, n); puff(1, n);
+        sfx('land', 0, clamp(imp / 8, .35, 1));
+      }
+    }
+  }
+  S.ext += ((S.air ? 1 : 0) - S.ext) * (1 - Math.exp(-dt / (S.air ? 0.16 : 0.09)));   // knees come up in the air
+  S.sqv += (-64*S.sq - 11.5*S.sqv) * dt;                                 // and fold, then stand, on landing
+  S.sq  += S.sqv * dt;
+  S.spd = S.air ? Math.hypot(S.v, S.vy) : S.v * Math.hypot(1, Math.min(0.8, surfTan(S.x, S.z)));
+
+  /* ── 4. what you just rode past ──────────────────────────────────────────
+     Pass close to something and you hear it go by and it dusts you with snow.
+     Ride straight THROUGH it and nothing happens at all: no sound, no snow,
+     no lost speed, and it thins out of your way as you arrive (see ghost()).
+     That is deliberate. A crash, even a gentle one, is a thing to go and do;
+     a tree that does nothing gets ridden through once and then left alone. */
+  const jA = Math.floor((pz - SP) / SP), jB = Math.floor((S.z + SP) / SP);
+  const iA = Math.floor((S.x - 5) / SP), iB = Math.floor((S.x + 5) / SP);
+  for(let j=jA;j<=jB;j++) for(let i=iA;i<=iB;i++){
+    const t = treeAt(i,j); if(!t || S.hitKeys.has(t.key)) continue;
+    if(t.z > S.z + 0.4 || t.z < pz - 3) continue;
+    const d = segDist(px, pz, S.x, S.z, t.x, t.z);
+    const hit  = t.tr + 0.48;
+    const near = t.tr + 2.3;
+    if(d > near) continue;
+    S.hitKeys.add(t.key);
+    if(d < hit) continue;                                    // straight through: nothing
+    const side = (t.x - S.x) > 0 ? 1 : -1;
+    const tight = 1 - (d - hit) / (near - hit);              // 0 at the edge, 1 brushing it
+    puff(side, 5 + 16*tight);
+    sfx('whoosh', side * .7, .35 + .65*tight);
+  }
+  if(S.hitKeys.size > 400) S.hitKeys.clear();
+
+  updateFx(dt);
+}
+
+function segDist(x1,z1,x2,z2,px,pz){
+  const dx = x2-x1, dz = z2-z1, L = dx*dx + dz*dz;
+  let t = L > 1e-9 ? ((px-x1)*dx + (pz-z1)*dz) / L : 0;
+  t = clamp(t, 0, 1);
+  return Math.hypot(px - (x1+dx*t), pz - (z1+dz*t));
+}
+
+function puff(side, n){
+  for(let i=0;i<n;i++) S.spray.push({
+    x: W/2 + side*(60 + Math.random()*130), y: H*0.90 + Math.random()*60,
+    vx: side*(70 + Math.random()*280), vy: -70 - Math.random()*260,
+    r: 2 + Math.random()*9, life: .35 + Math.random()*.55, age: 0
+  });
+}
+
+function updateFx(dt){
+  // snow coming off the edge: the harder the turn, the bigger the plume
+  if(mode === 'ride' && !S.air){
+    const rate = Math.abs(S.turn) * S.v * 5.0 + S.v * 0.8;
+    S.sprayAcc = (S.sprayAcc || 0) + rate * dt;
+    while(S.sprayAcc > 1){
+      S.sprayAcc -= 1;
+      const side = S.turn > 0 ? -1 : 1;   // it flies off the uphill edge
+      S.spray.push({
+        x: W/2 + side*(20 + Math.random()*170), y: H*0.97 + Math.random()*45,
+        vx: side*(40 + Math.random()*200) - S.turn*100, vy: -35 - Math.random()*130 - S.v*3.4,
+        r: 1.5 + Math.random()*5.5, life: .32 + Math.random()*.5, age: 0
+      });
+    }
+  }
+  for(let i=S.spray.length-1;i>=0;i--){
+    const p = S.spray[i]; p.age += dt;
+    if(p.age > p.life){ S.spray.splice(i,1); continue; }
+    p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 430*dt; p.vx *= (1 - 1.6*dt);
+  }
+  // ice crystals hanging in the air — held in camera space so they drift past correctly
+  const dyaw = (cam.yaw - (S.prevYaw ?? cam.yaw)); S.prevYaw = cam.yaw;
+  const cs = Math.cos(-dyaw), sn = Math.sin(-dyaw);
+  for(const f of S.flakes){
+    const nx = f.x*cs - f.z*sn, nz = f.x*sn + f.z*cs;
+    f.x = nx; f.z = nz - (mode==='ride' ? S.v : 0)*dt;
+    f.y -= (0.25 + f.r*0.5) * dt;
+    if(f.z < 0.8 || f.z > 40 || Math.abs(f.y) > 22){
+      f.z = 6 + Math.random()*34; f.x = (Math.random()-.5)*40; f.y = (Math.random()-.5)*20;
+    }
+  }
+}
+
+/* ══ render ═══════════════════════════════════════════════════════════════ */
+const HAZE = [218, 228, 243];            // what distance fades everything toward
+const FOG = HAZE;
+function fogMix(rgb, t){
+  t = clamp(t, 0, 1);
+  return `rgb(${Math.round(lerp(rgb[0],FOG[0],t))},${Math.round(lerp(rgb[1],FOG[1],t))},${Math.round(lerp(rgb[2],FOG[2],t))})`;
+}
+const mix3 = (a, b, t) => [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)];
+const rgb  = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+
+/* How solid to draw something: 1, unless you are about to ride through it. A
+   trunk that fills the frame and then snaps away as it crosses the lens is an
+   event in itself, and riding through a tree is meant to be none — so anything
+   dead ahead thins out over the last few metres and is gone as you reach it.
+   Whatever you pass BESIDE stays fully solid however close. */
+/* A lip, seen from above. Three things, none of them a ruled line:
+     the gap  — a cold band just past the edge where the ground has gone,
+                fat where the drop is deep and pinching out on the shoulders;
+     the rim  — the bright edge of the snow you are on, thick and thin by turns;
+     the rock — on a drop, outcrops of the ledge standing up through the snow
+                (see lipRocks): dark, plain boulders standing in the world,
+                so they sit on the edge from any distance and any side.
+   None of it thins out as you come up to it. It used to — the whole edge
+   faded over the last four metres so it would not swell across the frame,
+   and what that did was dissolve the brink exactly when you were looking
+   for it. An edge is solid until it is under your board. */
+function lipRuns(P, ok){                             // maximal stretches of consecutive usable points
+  const runs = []; let cur = null;
+  for(let n=0;n<P.length;n++){
+    if(P[n] && !P[n].hid && ok(n)){ if(!cur) runs.push(cur = []); cur.push(n); }
+    else cur = null;
+  }
+  return runs;
+}
+function drawLip(L){
+  const f = L.f, P = L.pts;
+  const fade = clamp(1.25 - L.cz / LIP_D * 1.25, 0, 1);
+  if(fade <= 0.02) return;
+  const seed = (f.key % 9973) * 0.173;
+  const ch  = n => vnoise(n*0.31 + 2.3, seed, 53);          // slow character along the edge, 0…1
+  const ch2 = n => vnoise(n*0.39 + 9.1, seed, 54);
+  const deep = f.drop ? 1 : 0.6;
+
+  // the gap: darkest hard under the edge, easing off away from it
+  for(let g=0; g<10; g++){                             // ten thin washes, each a little shorter: a falling-off with no steps in it
+    const part = Math.pow(1 - g/10, 1.5), al = g === 9 ? 0.16 : 0.058;
+    ctx.fillStyle = `rgba(56,82,140,${al * fade * (f.drop ? 1 : 0.8)})`;
+    for(const run of lipRuns(P, n => P[n].w > 0.05)){
+      if(run.length < 2) continue;
+      ctx.beginPath();
+      run.forEach((n, q) => q ? ctx.lineTo(P[n].sx, P[n].sy + 0.5) : ctx.moveTo(P[n].sx, P[n].sy + 0.5));
+      for(let q=run.length-1;q>=0;q--){
+        const n = run[q], p = P[n];
+        ctx.lineTo(p.sx, p.sy - part * clamp(p.k * (0.10 + 0.30*ch(n*0.47)) * p.w * deep, 0.9, f.drop ? 26 : 14));
+      }
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // the rim
+  ctx.lineCap = 'round';
+  for(let n=0;n<P.length-1;n++){
+    const A = P[n], B = P[n+1];
+    if(!A || !B || A.hid || B.hid) continue;
+    const w = (A.w + B.w) / 2; if(w < 0.06) continue;
+    const lw = clamp(0.13 * (A.k + B.k) / 2 * w * (0.45 + 1.1*ch2(n)), 0.9, 7);
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = `rgba(255,255,255,${0.95 * fade * Math.min(1, w*1.6)})`;
+    ctx.beginPath(); ctx.moveTo(A.sx, A.sy + lw*0.5); ctx.lineTo(B.sx, B.sy + lw*0.5); ctx.stroke();
+  }
+
+  // the rock: the same boulders as anywhere else on the hill, kept dark and plain
+  for(const t of L.rocks){
+    if(t.clipY === undefined){ drawTree(t); continue; }
+    ctx.save(); ctx.beginPath(); ctx.rect(-340, -340, W + 680, t.clipY + 340); ctx.clip(); drawTree(t); ctx.restore();
+  }
+}
+
+let ghostCV = null, fading = false;
+function ghost(t){
+  // What would cross the lens: a trunk or boulder's own width, but the whole
+  // of a buried sapling — that is a metre-wide mound of snow at head height,
+  // and one brushing past your shoulder otherwise whites out a quarter of the frame.
+  const half = t.soft ? t.cr + 1.6 : t.tr + 0.48;
+  const lat = (Math.abs(t.p.cx) - half) / 0.8;              // > 0: it will miss you
+  if(lat >= 1) return 1;
+  return Math.max(clamp(lat, 0, 1), clamp((t.p.cz - 1.4) / 5, 0, 1));
+}
+
+function render(){
+  ctx.clearRect(0,0,W,H);
+  ctx.save();
+  ctx.translate(W/2, cam.rollY); ctx.rotate(cam.roll); ctx.translate(-W/2, -cam.rollY);
+
+  drawSky();
+  drawRidges();          // distant peaks sit behind the snow, not on top of it
+  drawGround();          // the snow's tone and the shadows lying on it, laid down soft (see drawGround)
+  drawDrift();
+  drawSparkle();
+  let li = 0;
+  for(const t of visible){
+    while(li < lips.length && lips[li].cz >= t.p.cz) drawLip(lips[li++]);
+    const a = ghost(t);
+    if(a < 0.02) continue;
+    if(a < 1){
+      /* Fading: paint it whole on a spare canvas and lay that down at the
+         reduced strength. Fading the tree's own fills instead shows every
+         overlap between its tiers, and it turns into an x-ray of itself. */
+      if(!ghostCV) ghostCV = document.createElement('canvas');
+      if(ghostCV.width !== CV.width || ghostCV.height !== CV.height){ ghostCV.width = CV.width; ghostCV.height = CV.height; }
+      const main = ctx, g = ghostCV.getContext('2d');
+      g.setTransform(1,0,0,1,0,0); g.clearRect(0, 0, ghostCV.width, ghostCV.height);
+      g.setTransform(main.getTransform());
+      ctx = g;
+      fading = true;                          // a tree thinning out of your way does not need drawing sharp
+      try{ drawTree(t); } finally { ctx = main; fading = false; }
+      main.save();
+      main.setTransform(1,0,0,1,0,0);
+      main.globalAlpha = a;
+      main.drawImage(ghostCV, 0, 0);          // (never crest-clipped: only trees within ~6m fade)
+      main.restore();
+      continue;
+    }
+    if(t.clipY !== undefined){       // base hidden behind a nearer crest
+      ctx.save();
+      ctx.beginPath(); ctx.rect(-340, -340, W + 680, t.clipY + 340); ctx.clip();
+      drawTree(t);
+      ctx.restore();
+    } else drawTree(t);
+  }
+  while(li < lips.length) drawLip(lips[li++]);
+  drawFlakes();
+
+  ctx.restore();
+
+  drawSpray();
+  drawBoard();
+  drawVignette();
+  drawReticle();
+  drawHUD();
+}
+
+// Where the sun sits on screen — usually above the top edge, which is fine:
+// it is the glow coming from there that matters.
+function sunScreen(){
+  const c = { cx: (SUNV[0]*cam.cy - SUNV[2]*cam.sy) * 1e4,
+              cz: (SUNV[0]*cam.sy + SUNV[2]*cam.cy) * 1e4, cy: SUNV[1] * 1e4 };
+  if(-c.cy*cam.sp + c.cz*cam.cp < 1) return null;
+  return screenOf(c);
+}
+
+function drawSky(){
+  const g = ctx.createLinearGradient(0, cam.skyMed - H*0.9, 0, cam.skyMed + 6);
+  // Tone right down to the horizon: a sky that fades to snow-white erases the
+  // edge of the slope and leaves the far trees hovering in a void.
+  g.addColorStop(0,   '#1f5aa6');
+  g.addColorStop(.40, '#4f8fcf');
+  g.addColorStop(.74, '#8dbbe2');
+  g.addColorStop(.93, '#c5d9ea');
+  g.addColorStop(1,   '#ead9c6');            // a little warmth where the sun is low
+  ctx.fillStyle = g;
+  ctx.fillRect(-340, -340, W + 680, H + 680);
+  const s = sunScreen();
+  if(s){
+    const R = H * 1.05;
+    const sg = ctx.createRadialGradient(s.sx, s.sy, 6, s.sx, s.sy, R);
+    sg.addColorStop(0,   'rgba(255,252,244,1)');
+    sg.addColorStop(.04, 'rgba(255,250,240,.85)');
+    sg.addColorStop(.22, 'rgba(255,246,236,.38)');
+    sg.addColorStop(1,   'rgba(255,246,236,0)');
+    ctx.fillStyle = sg; ctx.fillRect(-340, -340, W + 680, H + 680);
+  }
+  /* A few streaks of high cloud. They hang at fixed bearings, so they slide
+     across as you turn, and they are what tells the eye the sky has depth. */
+  const sp = softSprite();
+  for(let n=0;n<8;n++){
+    const d = (-2.5 + n*0.72 + 0.5*dh(n, 5.5)) - cam.yaw;
+    if(Math.abs(d) > 1.3) continue;
+    const cx = W/2 + F*Math.tan(d), cy = cam.skyMed - (165 + 190*dh(n, 7.1));
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-0.10 + 0.08*dh(n, 3.3));
+    for(let q=0;q<4;q++){
+      const w = 210 + 260*dh(n, q + 11), h = 12 + 20*dh(n, q + 21);
+      ctx.globalAlpha = 0.20 + 0.16*dh(n, q + 31);
+      ctx.drawImage(sp, (dh(n, q + 41) - .5)*280 - w/2, (q - 1.5)*11 - h/2, w, h);
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* The outline of the snow against the sky, as a curve through the column
+   midpoints — a polyline puts a corner at every column, and on a turn those
+   corners line up into a sawtooth along the edge. */
+function groundPath(){
+  const s = cam.silDraw || cam.sil;
+  const y = c => Math.min(s[c], H + 340);
+  ctx.beginPath();
+  ctx.moveTo(silX(0), H + 340);
+  ctx.lineTo(silX(0), y(0));
+  for(let c=1;c<SILN-1;c++){
+    const mx = (silX(c) + silX(c+1)) * 0.5, my = (y(c) + y(c+1)) * 0.5;
+    ctx.quadraticCurveTo(silX(c), y(c), mx, my);
+  }
+  ctx.lineTo(silX(SILN-1), y(SILN-1));
+  ctx.lineTo(silX(SILN-1), H + 340);
+  ctx.closePath();
+}
+
+/* The snow. Painted as a stack of strips rather than one flat fill, because
+   a powder field is nothing BUT form: what you actually see out there is which
+   rolls face the sun and which hold blue shade. Each strip is one band of
+   distance, lit from the slope of the ground it lies on against the one sun —
+   a gradient across it carries the light from column to column, so there are
+   no facets — laid down far to near so nearer ground covers what it hides, and
+   faded toward the haze with distance. The grid rides with the camera, but
+   every colour is read off the world, so the light stays put on the snow as
+   you ride over it. */
+const GROWS = (() => { const a = []; let f = 0.35; while(f < 720){ a.push(f); f *= f < 12 ? 1.085 : f < 250 ? 1.05 : 1.10; } return a; })();
+const GCOLS = 40, SNOW_LV = 96, HAZE_LV = 14, HAZE_D = 300;
+const SNOW_LIT = [255, 252, 245], SNOW_SHADE = [150, 180, 224];
+const snowCol = [];
+for(let h=0;h<HAZE_LV;h++){
+  snowCol.push([]);
+  for(let q=0;q<SNOW_LV;q++) snowCol[h].push(rgb(mix3(mix3(SNOW_SHADE, SNOW_LIT, q/(SNOW_LV-1)), HAZE, h/HAZE_LV)));
+}
+function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
+  /* The slope here, with the short rolls faded out at range: far off, one
+     sample spans a good part of a short roll, and reading it there gives
+     patches of tone that flicker instead of a hillside. */
+  const hf = f < 110 ? 1 : Math.max(0, 1 - (f - 110) / 260);
+  const a1 = wx*X1KX + wz*X1KZ + 0.9, a2 = wx*X2KX - wz*X2KZ + 3.4;
+  const c1 = Math.cos(a1), c2 = Math.cos(a2) * hf;
+  let dx = X1A*X1KX*c1 + X2A*X2KX*c2;
+  let dz = -TANS + R1A*R1K*Math.cos(wz*R1K) + hf*R2A*R2K*Math.cos(wz*R2K + 1.7)
+           + X1A*X1KZ*c1 - X2A*X2KZ*c2;
+  const ft = featNear(wx, wz);                       // a drift or a ledge shades like any other slope
+  /* (A drop's shelf is lit as if it barely flattened at all.
+     Under a sun this low, level snow takes the light so thinly that the whole
+     shelf went blue, as though a cloud sat on it.) */
+  if(ft){ const u = featU(ft, wx, wz); dx += featDx(ft, wx, u); dz += featW(ft, wx) * featPd(ft, u) * (ft.drop && u < 0 ? 0.15 : 1); }
+  let L = (-dx*SUNV[0] + SUNV[1] - dz*SUNV[2]) / Math.sqrt(1 + dx*dx + dz*dz);
+  // wind-worked drifts close in, so the snow underfoot is not a blank sheet
+  if(f < 160) L += (vnoise(wx*0.19, wz*0.075, 31) - .5) * 0.15 * (1 - f/160);
+  if(f < 45)  L += (vnoise(wx*0.62, wz*0.24, 33) - .5) * 0.075 * (1 - f/45);
+  /* Sunlit snow is very nearly white wherever the sun reaches it at all, and
+     turns blue quickly where it does not — so most of the range goes to the
+     turn into shade, and only a little to how squarely a lit face is lit. */
+  const u = clamp((L - 0.33) / 0.25, 0, 1);
+  return 0.60 * u*u*(3 - 2*u) + 0.40 * clamp((L - 0.40) / 0.30, 0, 1);
+}
+let gv = null, gHalf = null;
+/* The snow's tone is painted small and enlarged. Painted at full size it was a
+   stack of strips, each one flat from its near edge to its far one, and any
+   stretch where the light changed down the hill — the flank of a mound, a
+   slope turning from the sun — showed them as a fan of stripes. Two things
+   fix that: a strip that would stand tall on the screen is cut into several,
+   each lit for its own distance; and the whole surface, with the shadows that
+   lie on it, goes onto a canvas a third the size and is laid back enlarged,
+   which melts what steps are left. The snow's edge against the sky is cut at
+   full size afterwards, so that stays sharp. */
+let groundCV = null;
+const SOFT = 3;
+function drawGround(){
+  ctx.fillStyle = rgb(HAZE);
+  groundPath(); ctx.fill();
+
+  const main = ctx, m = main.getTransform();
+  const sc = W / (SOFT * CV.width);                    // device px -> small canvas px
+  const sw = Math.ceil(CV.width * sc) + 1, sh = Math.ceil(CV.height * sc) + 1;
+  if(!groundCV) groundCV = document.createElement('canvas');
+  if(groundCV.width !== sw || groundCV.height !== sh){ groundCV.width = sw; groundCV.height = sh; }
+  const g = groundCV.getContext('2d');
+  g.setTransform(1,0,0,1,0,0);
+  g.fillStyle = rgb(HAZE); g.fillRect(0, 0, sw, sh);
+  g.setTransform(m.a*sc, m.b*sc, m.c*sc, m.d*sc, m.e*sc, m.f*sc);
+  ctx = g;
+  try{ groundTone(); drawShadows(); drawLipShadows(); } finally { ctx = main; }
+
+  main.save();
+  groundPath(); main.clip();
+  main.setTransform(1,0,0,1,0,0);
+  main.imageSmoothingEnabled = true; main.imageSmoothingQuality = 'high';
+  main.drawImage(groundCV, 0, 0, sw / sc, sh / sc);
+  main.restore();
+}
+function groundTone(){
+  const NR = GROWS.length, NC = GCOLS, RW = NC + 1;
+  if(!gv || gv.length !== NR*RW*2) gv = new Float32Array(NR*RW*2);
+  const tanH = (W/2) / F * 1.14 + 0.12;             // a little past the frame, for the head tilt
+  /* How wide each row must reach. On the snow that goes as its distance; in
+     the air the rows under you are far *below* as well, and a row sized for
+     its distance alone no longer spans the frame — the haze underneath showed
+     as a wedge in each bottom corner. So size it by depth through the lens. */
+  if(!gHalf || gHalf.length !== NR) gHalf = new Float32Array(NR);
+  for(let r=0;r<NR;r++){
+    const f = GROWS[r];
+    const dep = (cam.y - surfY(cam.x + f*cam.sy, cam.z + f*cam.cy)) * cam.sp + f*cam.cp;
+    gHalf[r] = Math.max(f, dep) * tanH + 1.2;
+  }
+  for(let r=0;r<NR;r++){
+    const f = GROWS[r], halfL = gHalf[r];
+    for(let c=0;c<=NC;c++){
+      const l = -halfL + 2*halfL*c/NC;
+      const wx = cam.x + f*cam.sy + l*cam.cy, wz = cam.z + f*cam.cy - l*cam.sy;
+      /* The rows are at fixed distances from you, so the last one before a
+         brink fell anywhere up to a row short of it — and the shelf was drawn
+         only that far. Between there and the true edge the far hill showed
+         through, a strip that grew and snapped back twenty times a second
+         behind the rim drawn on top of it. So the last row before an edge is
+         pushed out along your line of sight to stand ON the edge. */
+      let cz = f, wy = surfY(wx, wz);
+      const ft = r < NR-1 ? featNear(wx, wz) : null;
+      if(ft){
+        const u = featU(ft, wx, wz);
+        if(u < 0){
+          const rate = cam.cy - lipOffD(ft, wx - ft.x) * cam.sy;       // how fast you close on the edge along that line
+          const sgo = rate > 0.25 ? -u / rate : 1e9;
+          if(sgo < GROWS[r+1] - f){
+            const bx = wx + sgo*cam.sy, bz = wz + sgo*cam.cy;
+            if(featNear(bx, bz) === ft){ cz = f + sgo; wy = surfY(bx, bz) + featW(ft, bx) * (ft.a - featP(ft, featU(ft, bx, bz))); }
+          }
+        }
+      }
+      const p = screenOf({ cz, cx: l, cy: wy - cam.y });
+      const o = (r*RW + c)*2;
+      gv[o] = p.sx; gv[o+1] = p.sy;
+    }
+  }
+  const e = NC*2;
+  const tone = (fm, l) => Math.round(snowLight(cam.x + fm*cam.sy + l*cam.cy, cam.z + fm*cam.cy - l*cam.sy, fm) * (SNOW_LV-1));
+  for(let r=NR-2;r>=0;r--){
+    const a = r*RW*2, b = a + RW*2;
+    // how tall this strip stands on screen decides how many it is cut into
+    const tall = Math.max(Math.abs(gv[a+1] - gv[b+1]), Math.abs(gv[a+e+1] - gv[b+e+1]), Math.abs(gv[a+NC+1] - gv[b+NC+1]));
+    const n = r === 0 ? 1 : clamp(Math.ceil(tall / 7), 1, 6);
+    const i0 = 1/GROWS[r], i1 = 1/GROWS[r+1];
+    for(let q=n-1;q>=0;q--){                           // far piece first
+      const t0 = q/n, t1 = (q+1)/n, tm = (q + .5)/n;
+      const fm = 1 / (i0 + (i1 - i0)*tm);              // even steps on screen are even steps in 1/distance
+      const halfL = gHalf[r] + (gHalf[r+1] - gHalf[r]) * tm;
+      const pal = snowCol[Math.min(HAZE_LV-1, ((1 - Math.exp(-fm/HAZE_D)) * HAZE_LV) | 0)];
+      const X = (o, t) => gv[a+o] + (gv[b+o] - gv[a+o]) * t;
+      const g = ctx.createLinearGradient(X(0, tm), X(1, tm), X(e, tm), X(e+1, tm));
+      /* Where the tone is read: on a grid shared by every strip of about this
+         width, so the edge of a shadow running down the hill lines up from
+         one strip to the next; and a flat stretch gets a stop at each END,
+         not just its start, or the fade into the next tone smears back
+         across the whole of it. */
+      const step = Math.pow(2, Math.ceil(Math.log2(halfL / 26)));
+      const k1 = Math.floor(halfL / step);
+      let lastQ = -1, lastPos = 0, held = false;
+      for(let k = -k1 - 1; k <= k1 + 1; k++){
+        const l = clamp(k * step, -halfL, halfL), pos = (l + halfL) / (2*halfL);
+        const qn = tone(fm, l);
+        if(qn !== lastQ || k === k1 + 1){
+          if(held) g.addColorStop(lastPos, pal[lastQ]);
+          g.addColorStop(pos, pal[qn]); lastQ = qn; held = false;
+        } else held = true;
+        lastPos = pos;
+      }
+      /* Drawn a hair past its far edge so no seam shows between pieces; the
+         nearest strip of all runs on off the bottom of the frame. */
+      ctx.beginPath();
+      for(let c=0;c<=NC;c++){
+        const o = c*2, y = r === 0 ? H + 700 : X(o+1, t0);
+        c ? ctx.lineTo(X(o, t0), y) : ctx.moveTo(X(o, t0), y);
+      }
+      for(let c=NC;c>=0;c--){ const o = c*2; ctx.lineTo(X(o, t1), X(o+1, t1) - 1.6); }
+      ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    }
+  }
+}
+
+/* Tree shadows. With the sun low and ahead, every tree lays a long blue shadow
+   back up the hill toward you, and on a white field those do more than anything
+   else to say where the ground is and which way it runs. Each is a polygon on
+   the snow — trunk, then the widest boughs, tapering to the tip — following the
+   terrain, clipped at the lens, and all of one distance band are filled as a
+   single path so two overlapping shadows are no darker than one. */
+const SH_TREE = [[0, -1], [0.13, -1], [0.17, 1], [0.42, 0.74], [0.70, 0.40], [1, 0.03]];   // [along, width: -1 = trunk, else × crown]
+const SH_LOW  = [[0, .9], [.35, .92], [.7, .66], [.9, .36], [1, .04]];   // rounds off to a point: a blunt end made a box of it
+// Is this point of ground hidden behind a nearer crest? Same test the trees use.
+function groundHidden(p){
+  if(!cam.silPre) return false;
+  const oc = Math.round((p.sx + SILPAD) / SILW);
+  if(oc < 0 || oc >= SILN) return false;
+  let k = -1; while(k+1 < NSLAB && SLB[k+1] <= p.cz - 4) k++;
+  if(k < 0) return false;
+  const occY = cam.silPre[oc*NSLAB + k];
+  return occY < 1e8 && p.sy > occY + 2;
+}
+/* One object's shadow, as samples down its length: where the centre line lies
+   on the snow, how wide it is there, how the ground tilts across it (so both
+   edges sit on the snow too), and whether that ground can be seen at all.
+   Worked out once per tree per frame; the soft-edge passes only re-widen it. */
+const SHDX = SHX / SHLEN, SHDZ = SHZ / SHLEN;
+function shadowSamples(t, NS){
+  const low = t.rock || t.soft, prof = low ? SH_LOW : SH_TREE, L = t.h * SHLEN, out = [];
+  const wv = q => q[1] < 0 ? t.tr*1.3 : t.cr * q[1] * (t.rock ? 1.15 : 0.92);
+  for(let n=0;n<=NS;n++){
+    const s = n / NS;
+    let m = 0; while(m < prof.length-2 && prof[m+1][0] < s) m++;
+    const pa = prof[m], pb = prof[m+1], u = clamp((s - pa[0]) / (pb[0] - pa[0]), 0, 1);
+    const x = t.x + SHDX*L*s, z = t.z + SHDZ*L*s, y = surfY(x, z) + 0.03;
+    const c = projRaw(x, y, z);
+    out.push({ x, y, z, s, w: lerp(wv(pa), wv(pb), u),
+               gy: -SHDZ*surfDx(x, z) + SHDX*surfDz(x, z),
+               hid: c.cz > 0.6 && groundHidden(screenOf(c)) });
+  }
+  return out;
+}
+/* Adds it to the current path, slice by slice. A slice lying on ground you
+   cannot see is left out — so a tree standing beyond a roll still throws its
+   shadow over the lip toward you, which is the best thing these do — and a
+   slice crossing the lens is clipped to it. */
+function shadowPath(sm, grow){
+  const NEAR = 0.6;
+  let pl = null, pr = null, phid = true;
+  for(const m of sm){
+    const w = m.w * grow + (grow - 1) * m.s * 7;         // the edge softens toward the tip
+    const l = projRaw(m.x + SHDZ*w, m.y - m.gy*w, m.z - SHDX*w);
+    const r = projRaw(m.x - SHDZ*w, m.y + m.gy*w, m.z + SHDX*w);
+    if(pl && !phid && !m.hid){
+      const quad = [pl, pr, r, l];
+      let n = 0;
+      for(let k=0;k<4;k++){
+        const A = quad[k], B = quad[(k+1) & 3];
+        const ain = A.cz >= NEAR, bin = B.cz >= NEAR;
+        if(ain){ const q = screenOf(A); n++ ? ctx.lineTo(q.sx, q.sy) : ctx.moveTo(q.sx, q.sy); }
+        if(ain !== bin){
+          const v = (NEAR - A.cz) / (B.cz - A.cz);
+          const q = screenOf({ cz: NEAR, cx: lerp(A.cx, B.cx, v), cy: lerp(A.cy, B.cy, v) });
+          n++ ? ctx.lineTo(q.sx, q.sy) : ctx.moveTo(q.sx, q.sy);
+        }
+      }
+      if(n) ctx.closePath();
+    }
+    pl = l; pr = r; phid = m.hid;
+  }
+}
+// Near shadows get the detail and the soft edge; far ones are a few pixels long
+// and get neither. Each band is one path per pass, so overlaps never double up.
+/* One shape per shadow. They used to be two or three nested shapes at part
+   strength to fake a soft edge, and every nest showed as a line running the
+   length of the shadow. The softness now comes from where they are drawn:
+   onto the small ground canvas, which is enlarged with smoothing. */
+const SH_BANDS = [[0, 50, .34, 18, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .15, 4, 1]];
+function drawShadows(){
+  for(const [d0, d1, a, NS, grow] of SH_BANDS){
+    const list = [];
+    for(const t of visible) if(t.p.cz >= d0 && t.p.cz < d1) list.push(shadowSamples(t, (t.rock || t.soft) ? 7 : NS));
+    if(!list.length) continue;
+    ctx.fillStyle = `rgba(70,104,170,${a * 1.08})`;
+    ctx.beginPath();
+    for(const sm of list) shadowPath(sm, grow);
+    ctx.fill();
+  }
+}
+
+/* Glitter. Fresh snow throws back the sun from single crystals, and what makes
+   it read as sparkle rather than dots is that each one only fires from a narrow
+   angle — so they wink on and off as you move and sit still when you do. Each
+   lives at a fixed spot in the world; brightest toward the sun. */
+function drawSparkle(){
+  const C = 1.55, R = 36;
+  const i0 = Math.floor((cam.x - R*1.5) / C), i1 = Math.ceil((cam.x + R*1.5) / C);
+  const j0 = Math.floor((cam.z - 4) / C),     j1 = Math.ceil((cam.z + R) / C);
+  const sunA = SUN_AZ - cam.yaw;
+  ctx.fillStyle = '#fff';
+  for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
+    if(rnd(i, j, 61) > 0.42) continue;
+    const wx = (i + rnd(i,j,62)) * C, wz = (j + rnd(i,j,63)) * C;
+    const ph = rnd(i,j,64)*6.283 + (wx - cam.x)*2.3 + (wz - cam.z)*1.7;
+    let b = Math.sin(ph); if(b < 0.72) continue;
+    b = (b - 0.72) / 0.28;
+    const dx = wx - cam.x, dz = wz - cam.z;
+    const cz = dx*cam.sy + dz*cam.cy; if(cz < 1.2 || cz > R) continue;
+    const cx = dx*cam.cy - dz*cam.sy;
+    const toSun = Math.cos(Math.atan2(cx, cz) - sunA);
+    const wgt = 0.30 + 0.70 * Math.max(0, toSun) ** 3;
+    const p = screenOf({ cz, cx, cy: surfY(wx, wz) + 0.02 - cam.y });
+    if(p.sx < -20 || p.sx > W+20 || p.sy < -20 || p.sy > H+20) continue;
+    const al = b * wgt * (1 - cz/R) * 1.15;
+    if(al < 0.06) continue;
+    const s = clamp(p.k * 0.022, 1, 2.6);
+    ctx.globalAlpha = Math.min(1, al);
+    ctx.fillRect(p.sx - s/2, p.sy - s/2, s, s);
+    if(b > 0.75 && s > 1.5){                          // the near bright ones flare
+      ctx.globalAlpha = Math.min(1, al) * 0.55;
+      ctx.fillRect(p.sx - s*2.2, p.sy - 0.4, s*4.4, 0.8);
+      ctx.fillRect(p.sx - 0.4, p.sy - s*2.2, 0.8, s*4.4);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* Wind marks. Close in, the snow carries what the wind has cut into it — and
+   wind does not rule lines. It works in patches: a scoured stretch full of
+   marks, then bare snow, then a few more. Within a patch they follow the wind
+   there, which swings slowly from place to place, and no two are the same
+   length or weight: most are short nicks, a few are long ridges that wander
+   as they go. Some catch the light, some are only a shadow, some are both.
+   They are fixed to the ground, so they are also what shows it going by. */
+function drawDrift(){
+  const C = 2.9, R = 36;
+  const i0 = Math.floor((cam.x - R*1.4) / C), i1 = Math.ceil((cam.x + R*1.4) / C);
+  const j0 = Math.floor((cam.z - 2) / C),     j1 = Math.ceil((cam.z + R) / C);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
+    const patch = vnoise(i*0.21 + 5.5, j*0.12, 97);                  // scoured here, or left alone
+    if(rnd(i, j, 91) > clamp((patch - 0.30) * 1.5, 0.08, 0.55)) continue;
+    const wx = (i + rnd(i,j,92)) * C, wz = (j + rnd(i,j,93)) * C;
+    const dx = wx - cam.x, dz = wz - cam.z;
+    const cz = dx*cam.sy + dz*cam.cy; if(cz < 1.6 || cz > R) continue;
+    const cx = dx*cam.cy - dz*cam.sy; if(Math.abs(cx) > cz*1.5 + 4) continue;
+    const r4 = rnd(i,j,94), r5 = rnd(i,j,95), r6 = rnd(i,j,96), r7 = rnd(i,j,98), r8 = rnd(i,j,99);
+    const L   = 0.2 + 1.7*r4*r4*r4 + 0.35*r5;                         // mostly short; now and then a long one
+    const ang = (vnoise(i*0.07, j*0.07, 89) - .5) * 0.9 + (r5 - .5) * 0.6;   // the wind here, give or take — but always more across the hill than down it
+    const ex = Math.cos(ang) * L, ez = Math.sin(ang) * L;
+    const bow = (r6 - .5) * 0.26 * L;                                 // it wanders off its own line
+    const pt = t => {
+      const o = bow * (1 - t*t);
+      const x = wx + ex*t + ez/L*o, z = wz + ez*t - ex/L*o;
+      return screenOf(projRaw(x, surfY(x, z) + 0.01, z));
+    };
+    const a = pt(-1), m = pt(0), b = pt(1);
+    // seen small — far off, or from the air — a mark thins to a scratch, so it fades instead
+    const al = 0.34 * (1 - cz/R) * (0.35 + 1.1*r7) * clamp(m.k * 0.085 / 2.8, 0.15, 1);
+    if(al < 0.006) continue;
+    const lw = clamp(m.k * (0.05 + 0.13*r8), 1.4, 8);
+    const kind = r6 < 0.28 ? 1 : r6 > 0.76 ? 2 : 3;                   // light only, shadow only, or both
+    /* Each is a sliver that tapers to nothing at both ends — fattest in the
+       middle, like the lee of a drift. A stroked line has blunt round ends
+       and the same weight all along, which is a mark drawn ON the snow. */
+    const qx = 2*m.sx - (a.sx + b.sx)/2, qy = 2*m.sy - (a.sy + b.sy)/2;
+    const sliver = (oy, th) => {
+      ctx.beginPath(); ctx.moveTo(a.sx, a.sy + oy);
+      ctx.quadraticCurveTo(qx, qy + oy - th, b.sx, b.sy + oy);
+      ctx.quadraticCurveTo(qx, qy + oy + th, a.sx, a.sy + oy);
+      ctx.fill();
+    };
+    if(kind & 2){ ctx.fillStyle = `rgba(112,144,202,${al * 1.15})`; sliver(0, lw); }
+    if(kind & 1){ ctx.fillStyle = `rgba(255,255,255,${al * 2.6})`; sliver(kind === 3 ? lw * 0.9 : 0, lw * (kind === 3 ? 0.8 : 1.2)); }
+  }
+}
+
+function drawRidges(){
+  // Peaks live at infinity, so they only pan with yaw: walk screen x, invert to
+  // a world azimuth, and read the skyline off a noise field of that azimuth.
+  // Three ranges, each paler than the one in front and fading into haze at its
+  // foot — distance in the mountains is mostly that.
+  for(let layer=0; layer<3; layer++){
+    /* The edge of the snow is the hill running out of sight below you, and the
+       far country stands above that edge by as much as the hill is steep. So
+       on a steeper pitch the ranges ride higher over the snow, with more of
+       their hazy feet showing: the valley you are dropping into is deeper.
+       (Without this every pitch framed exactly the same picture — the camera
+       tips with the hill, and the hill's edge stays put on the screen.) */
+    const lift = (SLOPE * 180 / Math.PI - 20) * 4.2;
+    const amp  = [104, 64, 34][layer], base = [30, 12, 3][layer] + lift, fr = [2.6, 4.7, 8.3][layer];
+    const top  = [[150,174,214],[128,156,203],[112,142,192]][layer];
+    const g = ctx.createLinearGradient(0, cam.skyMed - base - amp, 0, cam.skyMed + 8);
+    g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(mix3(top, [226,230,238], [.85,.72,.58][layer])));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    // Fill all the way down: a polygon ending at a fixed height paints a hard
+    // horizontal edge across the frame wherever the snow line dips below it.
+    ctx.moveTo(-320, H + 340);
+    const ys = [];
+    for(let sx = -320; sx <= W+320; sx += 12){
+      const u = (Math.atan2(sx - W/2, F) + cam.yaw) * fr + layer*17.3;
+      const hgt = base + amp * (0.30 + 0.70*(0.72*vnoise(u, layer*4.5, 21+layer) + 0.28*vnoise(u*3.1, layer*4.5, 41+layer)));
+      ys.push(cam.skyMed - hgt);
+      ctx.lineTo(sx, cam.skyMed - hgt);
+    }
+    ctx.lineTo(W+320, H + 340);
+    ctx.closePath(); ctx.fill();
+    /* Faces. The sun is off to the left, so a flank that climbs to the right
+       is turned toward it and one that falls away to the right is in its own
+       shade. Each gets a facet hanging under the ridgeline, deepest where the
+       flank is steepest — the difference between a range and a paper cutout. */
+    for(const [sign, col] of [[1, `rgba(250,244,236,${[.36,.26,.17][layer]})`], [-1, `rgba(64,92,150,${[.22,.15,.09][layer]})`]]){
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for(let n=0;n<ys.length;n++) n ? ctx.lineTo(-320 + n*12, ys[n]) : ctx.moveTo(-320, ys[0]);
+      for(let n=ys.length-1;n>=0;n--){
+        const slope = (ys[Math.max(0, n-2)] - ys[Math.min(ys.length-1, n+2)]) / 48;       // > 0: climbing to the right
+        ctx.lineTo(-320 + n*12 + sign*5, ys[n] + amp * 0.62 * clamp(sign * slope * 2.6, 0, 1));
+      }
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  /* Far haze, kept weak and wide: a strong band paints a hard edge clean across
+     the frame, the eye takes it for the snow surface, and every tree beyond it
+     then looks like it is floating. */
+  const g = ctx.createLinearGradient(0, cam.skyMed - 80, 0, cam.skyMed + 96);
+  g.addColorStop(0, 'rgba(226,232,243,0)');
+  g.addColorStop(.5,'rgba(234,232,236,.40)');
+  g.addColorStop(1, 'rgba(226,232,243,0)');
+  ctx.fillStyle = g; ctx.fillRect(-320, cam.skyMed - 80, W+640, 176);
+}
+
+/* ══ trees, painted once ══════════════════════════════════════════════════
+   A fir is not a stack of five neat skirts. It is twenty-odd whorls of boughs,
+   no two the same length, each one hanging under its own load: long and low at
+   the bottom, short and lifting toward the leader, with dark showing between
+   them where you look into the tree, needles hanging ragged from the underside
+   and snow lying along the top in lumps. Drawing that fresh for eighty trees a
+   frame is out of reach, so each kind of tree is painted once onto a canvas —
+   and then every tree in the field is one of those, stretched to its own
+   height and girth, flipped or not, leaning as its trunk leans.
+   Each kind is painted three times over with the same dice: once in its own
+   shade, and once each for what the sun adds from the right and from the left
+   (see drawTree for how they are laid together). Smaller copies are kept so a
+   far tree is not a big picture squeezed into a few pixels, which sparkles. */
+const TS_W = 240, TS_H = 560, TS_CX = 120, TS_Y0 = 548, TS_Y1 = 20, TS_HW = 110, TS_MIPS = 5;
+const TREE_KINDS = 6;
+const GREENS = [[17,40,31],[22,37,27],[19,44,38],[29,42,25],[15,36,34],[25,40,24]];
+let treeKinds = null;
+function dice(seed){                                  // a small seeded generator: the same tree every time
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+                 t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+/* mode 0: the tree in its own shade · 1: what the sun adds from the right ·
+   2: from the left · 3: all of it at once, straight onto whatever `g` is —
+   shade and light together, the light at strength `la` from side `side`. The
+   painted copies are only so big, and a tree a few metres off stands several
+   times taller than its picture; enlarged that far it went to blocks. So the
+   near ones are drawn fresh from the same dice, sharp at any size. */
+function paintTree(g, kind, mode, la, side){
+  const R = dice(977 + kind*131);
+  const green = GREENS[kind % GREENS.length];
+  const litG = [green[0] + 58, green[1] + 84, green[2] + 54];
+  const SNOW_S = [224, 234, 249], SNOW_L = [255, 254, 250];
+  const col = (c, m, a) => `rgba(${Math.min(255, c[0]*m)|0},${Math.min(255, c[1]*m)|0},${Math.min(255, c[2]*m)|0},${a === undefined ? 1 : a})`;
+  const leaf = (m, gl) => inGloom([green[0] + 9, green[1] + 15, green[2] + 19], m * 1.62, gl || 0);      // needles in open shade: the sky gets into them
+  const poly = (pts, fill) => { g.fillStyle = fill; g.beginPath(); for(let i=0;i<pts.length;i++) i ? g.lineTo(pts[i][0], pts[i][1]) : g.moveTo(pts[i][0], pts[i][1]); g.closePath(); g.fill(); };
+  const Y = f => TS_Y0 + (TS_Y1 - TS_Y0) * f;
+  const sun = mode === 2 ? -1 : mode === 3 ? side : 1;
+  const BASE = mode === 0 || mode === 3, LIGHT = mode !== 0;
+  // the foot of the tree stands in its own gloom
+  const gloom = f => 0.20 * clamp((0.38 - f) / 0.32, 0, 1);
+  const inGloom = (c, m, gl) => { const k = 1 - gl; return `rgb(${(Math.min(255, c[0]*m)*k + 6*gl)|0},${(Math.min(255, c[1]*m)*k + 14*gl)|0},${(Math.min(255, c[2]*m)*k + 24*gl)|0})`; };
+  const light = (pts, fill) => {
+    if(!LIGHT) return;
+    if(mode !== 3) return poly(pts, fill);
+    const a = g.globalAlpha; g.globalAlpha = a * la; poly(pts, fill); g.globalAlpha = a;
+  };
+  /* Anything solid. In the tree's own painting it is simply filled. In a
+     light layer it is cut OUT instead, so that light put on a lower bough is
+     hidden by whatever hangs in front of it, exactly as in the painting
+     underneath — otherwise the sunlit snow shows through the tree as spots. */
+  const solid = (pts, fill) => {
+    if(BASE) return poly(pts, fill);
+    g.globalCompositeOperation = 'destination-out'; poly(pts, '#000'); g.globalCompositeOperation = 'source-over';
+  };
+  const oval = (x, y, rx, ry) => { const o = []; for(let k=0;k<14;k++){ const a = k/14*6.2832; o.push([x + Math.cos(a)*rx, y + Math.sin(a)*ry]); } return o; };
+  const n = 17 + Math.floor(R() * 8);
+  const full = 0.80 + 0.26*R(), droop = 0.24 + 0.22*R(), snowy = 0.86 + 0.14*R(), lean = (R() - .5) * 0.045, taper = 0.78 + 0.3*R();
+
+  if(BASE){ g.fillStyle = 'rgb(40,29,22)'; g.fillRect(TS_CX - 3, Y(0.88), 6, Y(0.03) - Y(0.88)); }
+  for(let i=0;i<n;i++){
+    const u = i / (n - 1);                            // 0 at the bottom … 1 at the top
+    const f = 0.09 + 0.86 * Math.pow(u, 0.95);
+    const y = Y(f), cx = TS_CX + lean * (TS_Y0 - y);
+    const prof = Math.pow(1 - u, taper) * (u < 0.10 ? 0.84 + 1.6*u : 1);
+    const rad = Math.min(TS_HW - 4, TS_HW * prof * full * (0.76 + 0.34*R())) + 4;
+    const th = rad * 0.12 + 3.2;
+    const dark = 0.74 + 0.26*u;                       // low boughs sit in the shade of the ones above
+    const gap = (TS_Y0 - TS_Y1) * 0.86 / (n - 1);     // room between one whorl and the next
+    const gl = gloom(f);
+    solid(oval(cx, y + th*1.0, rad*0.36, th*1.5), leaf(0.36 * dark, gl));      // the dark you see into, under the tier
+    for(const sd of [-1, 1]){
+      const r1 = R(), r2 = R(), r3 = R(), r4 = R(), r5 = R(), r6 = R(), r7 = R();
+      const yb = y + (r7 - .5) * gap * 0.8;            // the two sides of a whorl never sit level
+      const len = Math.min(rad * (0.62 + 0.48*r1), (sd > 0 ? TS_W - 5 - cx : cx - 5));
+      const dy = rad * lerp(droop + 0.10, -0.12, u) * (0.75 + 0.5*r2);     // tips hang at the bottom, lift near the top
+      const M = 6, up = [], lo = [], cap = [], capLo = [];
+      const lineY = t => yb + dy*t*t;
+      for(let k=0;k<=M;k++){ const t = k/M; up.push([cx + sd*len*t, lineY(t) - th*(1 - t)*0.85]); }
+      for(let k=M;k>=0;k--){
+        const t = k/M, hang = (k % 2 ? 1 : 0.3) * th * (0.6 + 0.9*R()) * (0.55 + 0.55*(1 - t));
+        lo.push([cx + sd*(len*t - len*0.035), lineY(t) + th*(1 - t)*1.2 + 1.2 + hang]);
+      }
+      const a0 = 0.03 + 0.07*r5, a1 = 0.88 + 0.10*r6, sn = th * (1.15 + 1.05*r4);
+      for(let k=0;k<=M;k++){
+        const t = a0 + (a1 - a0)*k/M, bell = Math.pow(Math.sin(Math.PI * (0.08 + 0.84*k/M)), 0.6);
+        const by = lineY(t) - th*(1 - t)*0.85;
+        cap.push([cx + sd*len*t, by - sn*bell - 0.5]); capLo.unshift([cx + sd*len*t, by + sn*0.28*bell + 1]);
+      }
+      const snowHere = r3 < snowy;
+      solid(up.concat(lo), leaf(dark * (0.74 + 0.30*r2), gl));
+      if(BASE && snowHere) poly(cap.concat(capLo), inGloom(SNOW_S, 0.96 + 0.04*r1, gl));
+      if(sd === sun){
+        light(up.concat(up.map(([x, yy], k) => [x, yy + th*(1 - k/M)*0.9 + 1.5]).reverse()), col(litG, (0.80 + 0.30*r2) * (0.8 + 0.2*u)));
+        if(snowHere) light(cap.concat(capLo), col(SNOW_L, 1));
+      }
+    }
+    const nb = 1 + (R() < 0.55 ? 1 : 0);              // boughs coming toward you, over the trunk
+    for(let b=0;b<2;b++){
+      const r1 = R(), r2 = R(), r3 = R(), r4 = R(), r5 = R();
+      const jag = [R(), R(), R(), R()];
+      if(b >= nb) continue;
+      const bx = cx + (r1 - .5) * rad * 0.95, bw = rad * (0.24 + 0.22*r2) + 3, bl = th*2.1 + rad*0.15*r3, yt = y - th*0.55;
+      const pts = [[bx - bw*0.5, yt], [bx + bw*0.5, yt]];
+      for(let k=0;k<4;k++){ const t = k/3; pts.push([bx + bw*(0.56 - 1.12*t), yt + bl*(0.55 + 0.45*jag[k]) * (0.7 + 0.6*Math.sin(Math.PI*(0.15 + 0.7*t)))]); }
+      solid(pts, leaf(dark * (0.92 + 0.30*r4), gl));
+      if(r5 < snowy){
+        if(BASE) poly(oval(bx, yt + 0.5, bw*0.56, th*0.58 + 2.0), inGloom(SNOW_S, 1, gl));
+        light(oval(bx + sun*bw*0.14, yt - 0.3, bw*0.40, th*0.42 + 1.4), col(SNOW_L, 0.95));
+      }
+    }
+  }
+  // the leader, iced
+  const ty = Y(0.93), tx = TS_CX + lean * (TS_Y0 - ty);
+  if(BASE){
+    poly([[tx - 5, ty + 14], [tx + 5, ty + 14], [tx + lean*20, Y(1.0)]], col(green, 0.95));
+    poly([[tx - 3.4, ty + 4], [tx + 3.4, ty + 4], [tx + lean*20, Y(1.0)]], col(SNOW_S, 1));
+  }
+  light([[tx, ty + 4], [tx + sun*3.4, ty + 4], [tx + lean*20, Y(1.0)]], col(SNOW_L, 1));
+}
+function buildTrees(){
+  const chain = draw => {
+    const out = [];
+    let w = TS_W, h = TS_H, prev = null;
+    for(let lv=0; lv<TS_MIPS; lv++){
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+      const g = c.getContext('2d');
+      if(lv === 0) draw(g);
+      else { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(prev, 0, 0, c.width, c.height); }
+      out.push(c); prev = c; w /= 2; h /= 2;
+    }
+    return out;
+  };
+  treeKinds = [];
+  for(let k=0;k<TREE_KINDS;k++){
+    const base = chain(g => paintTree(g, k, 0));
+    const fog = base.map(c => {
+      const f = document.createElement('canvas'); f.width = c.width; f.height = c.height;
+      const g = f.getContext('2d');
+      g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in';
+      g.fillStyle = `rgb(${FOG[0]},${FOG[1]},${FOG[2]})`; g.fillRect(0, 0, f.width, f.height);
+      return f;
+    });
+    treeKinds.push({ green: GREENS[k % GREENS.length], base, fog,
+                     lit: [chain(g => paintTree(g, k, 1)), chain(g => paintTree(g, k, 2))] });
+  }
+}
+
+function drawTree(t){
+  const p = t.p, q = t.q, fogT = clamp(Math.pow(p.cz / S.drawDist, 1.45), 0, .94);
+  /* The trunk axis in screen space — leaning back uphill, so it is no longer
+     vertical. Every part of the tree is laid out along it.
+     Boulders opt out. The lean is honest perspective: base and crown share a
+     column, so raising the crown changes its distance under the pitched camera
+     and with it the scale that places it sideways. On a mast that splay IS the
+     steepness cue. On something knee-high and wider than it is tall there is no
+     mast to read it against, so it just looks like the rock is tipping over —
+     and since the effect grows with the projection scale, it tips hardest right
+     as you come up on it. Laid out square instead, a boulder sits flat on the
+     snow at any range. It still foreshortens with distance and pitch, and the
+     canvas is already rotated by the head tilt, so it rolls with everything. */
+  const axX = t.rock ? 0 : q.sx - p.sx, axY = q.sy - p.sy;
+  const hpx = Math.hypot(axX, axY);
+  if(hpx < 1.2) return;
+  const nx = -axY/hpx, ny = axX/hpx;                 // unit normal to the trunk
+  const wpx = t.R;
+  // a point at fraction `f` up the trunk, offset `w` px across it
+  const A = (f, w) => [ p.sx + axX*f + nx*w, p.sy + axY*f + ny*w ];
+  const kAt = f => lerp(p.k, q.k, f);                // the top is nearer, so wider
+
+  // the well: powder piles into a moat around every trunk
+  /* Ground contact. This has to be a soft pool, never a disc: a hard-edged
+     ellipse scaled off the crown turns into a visible platter, and a stand of
+     mid-distance trees becomes a row of lily pads with trees perched on them —
+     which reads as floating far more strongly than no shadow at all. So: keep
+     it tight (scaled off the TRUNK, not the crown), build the falloff from
+     nested rings so there is no rim, and no bright white mound to outline it. */
+  /* 2.6 trunk radii is a good moat for a tree, whose `tr` is the stem. A rock's
+     `tr` is the whole boulder, so the same number threw a platter twice its own
+     width — 43px of shadow under a 21px rock — and a rock sitting on a disc it
+     does not cover looks like it is hovering over it. Scale it to the body. */
+  const wr  = Math.max(1.5, p.k * (t.tr*(t.rock ? 0.95 : 2.6) + 0.30));
+  const wry = Math.max(0.8, wr * clamp(
+    Math.sin(cam.pitch - Math.atan(surfTan(t.x, t.z)) + Math.atan(EYE/p.cz)), .05, .8));
+  // More rings at lower alpha: three was enough when these were small, but on a
+  // near trunk the steps between them read as concentric circles drawn on the
+  // snow — the exact thing the clean surface is meant to be free of.
+  // (stones standing shoulder to shoulder on an edge get none: each one's pool lay as a pale ring across its neighbour)
+  const pool = t.seed !== undefined ? 0 : (1-fogT) * clamp((520 - wr)/300, 0, 1) * 0.105;
+  if(pool > .004){
+    for(let s=0;s<5;s++){
+      const f = 1 - s*0.185;
+      ctx.fillStyle = `rgba(112,148,194,${pool})`;
+      ctx.beginPath();
+      ctx.ellipse(p.sx + wr*.10*f, p.sy + wry*.16, wr*f, wry*f, 0, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  if(t.rock){
+    /* A boulder half-buried in the drift. Faceted rather than smooth so it sits
+       in the same low-poly language as the trees, lit from the same sun, and
+       capped with snow — the cap is what makes it read as sitting IN the snow
+       rather than on top of it. Low and wide, so it never looks like a trunk. */
+    /* …flat to the SNOW, which is not always level across the frame. Seen
+       along the side of a mound, or with your head over in a turn, the ground
+       under a boulder runs at a slant, and a stone drawn square on it has one
+       corner in the air. So it is turned to the line the snow itself makes
+       from one side of its footprint to the other. */
+    const ro = t.cr * 0.6;
+    const gl = proj(t.x - ro*cam.cy, surfY(t.x - ro*cam.cy, t.z + ro*cam.sy), t.z + ro*cam.sy),
+          gr = proj(t.x + ro*cam.cy, surfY(t.x + ro*cam.cy, t.z - ro*cam.sy), t.z - ro*cam.sy);
+    const tilt = gl && gr ? clamp(Math.atan2(gr.sy - gl.sy, gr.sx - gl.sx), -0.55, 0.55) : 0;
+    ctx.save();
+    ctx.translate(p.sx, p.sy); ctx.rotate(tilt); ctx.translate(-p.sx, -p.sy);
+    const sunA = clamp(SUN_AZ - S.yaw, -1.2, 1.2);
+    const litSide = clamp(Math.tan(sunA) * F / 620, -1, 1) >= 0 ? 1 : -1;
+    const grey = t.dark ? (t.tint < .5 ? [40,41,50] : [47,45,50]) : t.tint < .5 ? [70,70,78] : [84,78,76];
+    const body = fogMix(grey, fogT);
+    const lit  = fogMix(t.dark ? [grey[0]+20, grey[1]+22, grey[2]+26] : [grey[0]+46, grey[1]+48, grey[2]+52], fogT);
+    const cap  = fogMix([246,251,255], fogT*.6);
+    // silhouette: bottom-left, over the crown, down to bottom-right
+    const sil = [[-1,0],[-.94,.34],[-.66,.72],[-.24,.96],[.22,1],[.66,.74],[.95,.36],[1,0]];
+    const jit = k => 1 + (rnd(t.seed !== undefined ? t.seed : t.key.length, k, 17) - .5) * (t.dark ? 0.34 : 0.22);   // angular, not domed
+    // A() takes the across-axis offset in PIXELS, so the ±1 silhouette
+    // fractions have to be scaled by the rock's apparent half-width.
+    const pt = ([w,f], k) => A(f*jit(k), w*wpx*jit(k+9));
+    /* Seat it. The base point is the centre of the footprint, not its front
+       edge, so closing the silhouette straight across draws the near half of
+       the rock above ground it should be sitting in — and the drift pool, which
+       correctly reaches toward the camera, then shows as a crescent underneath.
+       That crescent is the float. Close it along the footprint's own contact
+       ellipse instead, dropping the near edge by the same foreshortening the
+       pool uses, and the rock meets the snow all the way round. */
+    const seat = wpx * (wry / wr);
+    ctx.beginPath();
+    sil.forEach((s,k) => { const q2 = pt(s,k); k ? ctx.lineTo(q2[0],q2[1]) : ctx.moveTo(q2[0],q2[1]); });
+    for(let a = 1; a <= 6; a++){
+      const th = Math.PI * a / 7;
+      ctx.lineTo(p.sx + Math.cos(th)*wpx*jit(a+21), p.sy + Math.sin(th)*seat);
+    }
+    ctx.closePath(); ctx.fillStyle = body; ctx.fill();
+    if(wpx > 3){                                     // sun-facing face
+      ctx.beginPath();
+      const face = litSide > 0 ? [[.22,1],[.66,.74],[.95,.36],[1,0],[.12,.12]]
+                               : [[-.24,.96],[-.66,.72],[-.94,.34],[-1,0],[-.10,.12]];
+      face.forEach((s,k) => { const q2 = pt(s,k+3); k ? ctx.lineTo(q2[0],q2[1]) : ctx.moveTo(q2[0],q2[1]); });
+      ctx.closePath(); ctx.fillStyle = lit; ctx.fill();
+      // snow sitting on the crown
+      ctx.beginPath();
+      (t.dark ? [[-.62,.74],[-.20,.98],[.26,1],[.64,.76],[.44,.74],[.14,.82],[-.22,.80]]     // a dusting, not a cap: the stone is the mark
+              : [[-.84,.46],[-.58,.78],[-.16,.99],[.30,.98],[.66,.76],[.88,.44],[.52,.56],[.16,.44],[-.22,.58],[-.56,.42]])
+        .forEach((s,k) => { const q2 = pt(s,k+5); k ? ctx.lineTo(q2[0],q2[1]) : ctx.moveTo(q2[0],q2[1]); });
+      const ga = ctx.globalAlpha;
+      ctx.closePath(); ctx.fillStyle = cap; ctx.globalAlpha = ga * .9; ctx.fill(); ctx.globalAlpha = ga;
+    }
+    ctx.restore();
+    return;
+  }
+
+  if(t.soft){
+    // A sapling buried to the tips: a clump of loaded snow with a few twigs
+    // still showing. You can ride through it — it just costs you.
+    const shade = fogMix([176,201,226], fogT), lit = fogMix([252,254,255], fogT*.7);
+    ctx.strokeStyle = fogMix([46,58,44], fogT*.8);
+    ctx.lineWidth = Math.max(.7, wpx*.055);
+    for(let n=0;n<3;n++){
+      const a = -1.9 + n*0.62 + (t.tint-.5);
+      ctx.beginPath(); ctx.moveTo(p.sx, p.sy);
+      ctx.lineTo(p.sx + Math.cos(a)*wpx*.85, p.sy + Math.sin(a)*hpx*1.05);
+      ctx.stroke();
+    }
+    for(let n=0;n<3;n++){
+      const ox = (n-1)*wpx*.46, oy = -hpx*(.34 + .20*(1-Math.abs(n-1)));
+      const rr = wpx*(.42 + .16*(1-Math.abs(n-1)));
+      ctx.fillStyle = shade;
+      ctx.beginPath(); ctx.ellipse(p.sx+ox, p.sy+oy, rr, rr*.78, 0, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = lit;
+      ctx.beginPath(); ctx.ellipse(p.sx+ox-rr*.10, p.sy+oy-rr*.20, rr*.84, rr*.62, 0, 0, 6.2832); ctx.fill();
+    }
+    return;
+  }
+
+  /* The crown is a painting, made once (see paintTree) and laid along the
+     trunk's own axis, so it leans and foreshortens exactly as the hand-built
+     one did. Three layers: the tree in its own shade; the light the sun puts
+     on one side of it, brought in by how far round the sun is, so it turns
+     with your heading instead of flipping; and the haze, as a flat cut-out of
+     the same shape laid over by distance. */
+  if(!treeKinds) buildTrees();
+  const hk = Math.floor(t.tint * 1e6);
+  const K = treeKinds[hk % TREE_KINDS], mir = (hk >> 4) & 1 ? -1 : 1;
+  const sunA  = clamp(SUN_AZ - S.yaw, -1.2, 1.2);
+  const LX    = clamp(Math.tan(sunA) * F / 620, -1, 1);   // <0 sun to the left
+  const litSide = LX >= 0 ? 1 : -1;
+
+  if(wpx < 2.4){                                     // far enough away to be a smudge
+    const w = Math.max(.8, wpx);
+    ctx.fillStyle = fogMix(mix3(K.green, [214,226,244], 0.42), fogT);       // a far fir is as much snow as needle
+    ctx.beginPath();
+    const a = A(1,0), b = A(0, w), c = A(0, -w);
+    ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.lineTo(c[0],c[1]); ctx.closePath(); ctx.fill();
+    return;
+  }
+
+  // trunk — a quad, because it leans; darker on the side away from the sun
+  const trw = Math.max(1, p.k * t.tr);
+  const t0 = A(0, trw), t1 = A(0, -trw), t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
+  ctx.fillStyle = fogMix([44,32,24], fogT);
+  ctx.beginPath(); ctx.moveTo(t0[0],t0[1]); ctx.lineTo(t1[0],t1[1]);
+  ctx.lineTo(t2[0],t2[1]); ctx.lineTo(t3[0],t3[1]); ctx.closePath(); ctx.fill();
+  if(trw > 1.6){
+    const e0 = A(0, trw*litSide), e1 = A(0, trw*litSide*0.25),
+          e2 = A(0.22, trw*litSide*0.22), e3 = A(0.22, trw*litSide*0.86);
+    ctx.fillStyle = fogMix([74,56,42], fogT);
+    ctx.beginPath(); ctx.moveTo(e0[0],e0[1]); ctx.lineTo(e1[0],e1[1]);
+    ctx.lineTo(e2[0],e2[1]); ctx.lineTo(e3[0],e3[1]); ctx.closePath(); ctx.fill();
+  }
+
+  const su = t.cr * 1.12 * (p.k*0.7 + q.k*0.3) / TS_HW, sv = 1 / (TS_Y0 - TS_Y1);
+  // the smallest copy that is still at least as big as it will be drawn
+  const tall = hpx * TS_H * sv * (CV.width / W);
+  const lv = clamp(Math.floor(Math.log2(TS_H / Math.max(1, tall)) + 0.3), 0, TS_MIPS - 1);
+  ctx.save();
+  ctx.transform(nx*su*mir, ny*su*mir, -axX*sv, -axY*sv, p.sx, p.sy);
+  const la = clamp(Math.abs(LX) * 2.4, 0, 1);
+  if(tall > TS_H * 1.2 && !fading){                             // bigger than its picture: draw it fresh (see paintTree)
+    ctx.translate(-TS_CX, -TS_Y0);
+    paintTree(ctx, hk % TREE_KINDS, 3, la, litSide*mir > 0 ? 1 : -1);
+    ctx.restore();
+    return;
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(K.base[lv], -TS_CX, -TS_Y0, TS_W, TS_H);
+  if(la > 0.03){
+    const base = ctx.globalAlpha;
+    ctx.globalAlpha = base * la;
+    ctx.drawImage(K.lit[litSide*mir > 0 ? 0 : 1][lv], -TS_CX, -TS_Y0, TS_W, TS_H);
+    ctx.globalAlpha = base;
+  }
+  if(fogT > 0.03){
+    ctx.globalAlpha *= fogT;
+    ctx.drawImage(K.fog[Math.max(1, lv)], -TS_CX, -TS_Y0, TS_W, TS_H);
+  }
+  ctx.restore();
+}
+
+function drawFlakes(){
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for(const f of S.flakes){
+    if(f.z < 0.8) continue;
+    const s = screenOf({ cx: f.x, cy: f.y, cz: f.z });
+    const sx = s.sx, sy = s.sy, k = s.k;
+    if(sx < -30 || sx > W+30 || sy < -30 || sy > H+30) continue;
+    const r = Math.max(.4, f.r*k*0.06);
+    ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.2832); ctx.fill();
+  }
+}
+
+/* One soft white blob, drawn once and stamped wherever something should have
+   no edge: thrown powder, high cloud. A hard-edged disc is a bubble; powder is
+   a cloud that swells and thins. */
+let softCV = null;
+function softSprite(){
+  if(softCV) return softCV;
+  softCV = document.createElement('canvas'); softCV.width = softCV.height = 64;
+  const g = softCV.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(.35, 'rgba(255,255,255,.60)');
+  rg.addColorStop(.7, 'rgba(255,255,255,.16)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  return softCV;
+}
+function drawSpray(){
+  const sp = softSprite();
+  for(const p of S.spray){
+    const a = 1 - p.age/p.life;
+    const R = p.r * (1.5 + (1 - a) * 2.8);            // it swells as it thins
+    ctx.globalAlpha = Math.min(1, a * 0.92);
+    ctx.drawImage(sp, p.x - R, p.y - R, 2*R, 2*R);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ══ the rider ════════════════════════════════════════════════════════════
+   Your own board and front foot, where they really are: on the snow under
+   you, the nose running away down the hill, the boot at the bottom edge of
+   your vision and your shin coming back out of frame.
+   They are real objects in the world, but seen through a different lens from
+   the scenery. Through the scene's lens your feet are simply out of shot — you
+   would have to look straight down to see them, as in any ordinary photo. A
+   helmet camera sees them because a fisheye squeezes everything far off its
+   axis into the edge of the frame, so that is what is done here, for the rider
+   only: angle off the view axis maps straight to distance from a centre point,
+   with the bottom edge of the frame sitting RIG_EDGE off the axis. The mountain
+   keeps its straight lines.
+   One liberty: seen truly from your own eyes, a bent knee and thigh cover the
+   boot. The leg here is the shin only, leaving by the bottom of the frame. */
+const RIG_EYE  = 1.20;                    // eye above the deck with the knees bent (m)
+const RIG_EDGE = 45.0 * Math.PI / 180;    // how far off-axis the bottom of the frame looks, for the rider:
+                                          // set so the frame cuts through the boot — nose and toe straps in shot, the leg all but out
+const RIG_FOOT = 0.38;                    // the front foot, this far ahead of your eye — the stance of someone sat back in powder
+const RIG_G0   = Math.tan(20 * Math.PI / 180);   // the hill the rider is drawn standing on — fixed: the board sits the same on any pitch
+const RIG_REL  = 0.158;                   // how far the gaze usually dips into the snow (rad) — the measured median
+let rig = null;
+function rigSetup(){
+  const kf = 430 * clamp(Math.sqrt(W*H / 620000), 1, 1.25);     // px per radian: a small board, low in the frame
+  const slip = clamp(S.turn*0.30, -.30, .30);                   // the nose swings into the turn
+  /* The board lies on the snow you are standing on, so what moves it in the
+     frame is the angle between your gaze and that snow. Followed exactly, it
+     heaves by a fifth of the screen over every roll; a fifth of that is enough
+     to feel the ground come and go and still leave the board where you left it. */
+  if(!S.air){                                                   // airborne, the board keeps the attitude it left with
+    const gx = surfDx(S.x, S.z), gz = surfDz(S.x, S.z);
+    S.rigRel = cam.pitch - 0.07*S.ext + Math.atan(cam.sy*gx + cam.cy*gz);
+    S.rigLat = 0.5 * (cam.cy*gx - cam.sy*gz);                   // the fall of the snow across your toes
+  }
+  const pr = RIG_REL + 0.2*(S.rigRel - RIG_REL) + Math.atan(RIG_G0);
+  /* In the air the knees come up: the board rises toward you, tips nose-high
+     and swings a little across — the plainest sign there is that it has left
+     the snow. Its shade stays down on the snow and falls away (see `h`). */
+  const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.20 * e;
+  const sl = slip + tw;
+  rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
+          bank: clamp(S.turn*0.40, -.30, .30),                  // and the board rolls onto its edge
+          tip: 0.20 * e, flat: false, tuck: 0.15 * e,
+          cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
+          h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
+          lift: Math.sin(S.bob) * 0.008 * (1 - e) + 0.15*e - 0.8*S.sq };
+}
+// Rider frame: f metres ahead of you, r metres to your right, h metres above the snow.
+function rigPt(f, r, h){
+  const y = -f*RIG_G0 + r*rig.lat + h - RIG_EYE + rig.lift;
+  const cy2 = y*rig.cp + f*rig.sp, cz2 = -y*rig.sp + f*rig.cp;
+  const hyp = Math.hypot(r, cy2) || 1e-6, R = rig.kf * Math.atan2(hyp, cz2);
+  return [W/2 + R*r/hyp, rig.cy - R*cy2/hyp, Math.hypot(f, r, y)];
+}
+// Board frame: a metres toward the nose, b metres toward its right edge, u metres above the deck.
+function deckPt(a, b, u){
+  const f = a*rig.cs - b*rig.sn, rr = a*rig.sn + b*rig.cs;
+  return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, u - b*rig.bank + (a - 0.1)*rig.tip);
+}
+// The deck's shade on the snow: hugging it when you ride, dropping away and
+// thinning as the snow does. The one thing on screen that measures your height.
+function deckShade(outline){
+  rig.flat = true;
+  const pts = outline(-0.03 - rig.tuck - rig.h);
+  rig.flat = false;
+  poly(pts, `rgba(96,122,170,${(0.30 + 0.16*S.ext) * (1 - 0.55*clamp(rig.h / 4, 0, 1))})`);
+}
+function poly(pts, fill, stroke, lw){
+  ctx.beginPath();
+  for(let n=0;n<pts.length;n++) n ? ctx.lineTo(pts[n][0], pts[n][1]) : ctx.moveTo(pts[n][0], pts[n][1]);
+  ctx.closePath();
+  if(fill){ ctx.fillStyle = fill; ctx.fill(); }
+  if(stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+}
+// A deck seen from above: straight sides out to its widest point, then a round,
+// rockered nose. b0 puts it off to one side (skis); du lifts or sinks all of it.
+function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du){
+  const R = [], Lf = [];
+  for(let a = aTail; a < aWide - 1e-6; a += 0.1){ const w = hw(a); R.push(deckPt(a, b0 + w, du)); Lf.push(deckPt(a, b0 - w, du)); }
+  for(let k=0;k<=9;k++){
+    const t = k/9 * Math.PI/2, a = aWide + (aTip - aWide)*Math.sin(t), w = hw(aWide)*Math.cos(t), u = du + rocker*Math.sin(t)**2;
+    R.push(deckPt(a, b0 + w, u)); Lf.push(deckPt(a, b0 - w, u));
+  }
+  return R.concat(Lf.reverse());
+}
+// A limb: a run of round-ended strokes, each as wide as that stretch looks from here.
+// Joints are [f, r, h, thickness] in the rider frame.
+function limb(joints, col){
+  ctx.lineCap = 'round'; ctx.strokeStyle = col;
+  const N = 5;
+  let prev = null;
+  for(let n=0;n<joints.length-1;n++){
+    const A = joints[n], B = joints[n+1];
+    for(let k = n ? 1 : 0; k <= N; k++){
+      const t = k/N, q = rigPt(lerp(A[0],B[0],t), lerp(A[1],B[1],t), lerp(A[2],B[2],t));
+      const cur = [q[0], q[1], rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)];
+      if(prev){
+        ctx.lineWidth = (prev[2] + cur[2]) / 2;
+        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(cur[0], cur[1]); ctx.stroke();
+      }
+      prev = cur;
+    }
+  }
+}
+
+/* Deck graphics. Each is a base colour run (tail → nose), an edge line, three
+   swatch colours for the menu, and optionally some art. Art is drawn in deck
+   coordinates through the same lens as the deck itself and clipped to its
+   outline, so it lies on the board and bends with it. Only the half metre in
+   front of the binding is ever in shot, so everything is bold and near the nose.
+   k.F is the binding, k.T the tip; k.shape(points, fill) takes [a, b] pairs;
+   k.strip(a0, a1, bLeft, bRight, fill) is a lengthwise band. */
+const dh = (n, k) => { const v = Math.sin(n*127.1 + k*311.7) * 43758.5453; return v - Math.floor(v); };
+const DECKS = [
+  { id: 'midnight', name: 'Midnight', base: ['#0e2c5a','#154383','#1c57a4'], edge: 'rgba(200,226,255,.55)', sw: ['#0e2c5a','#1c57a4'] },
+
+  { id: 'dusk', name: 'Dusk', base: ['#35195c','#b2306a','#f6a13c'], edge: 'rgba(255,226,200,.55)', sw: ['#35195c','#b2306a','#f6a13c'],
+    art(k){                                              // a low sun, barred by the haze
+      const c = k.F + 0.40, R = 0.092, sun = [];
+      for(let n=0;n<22;n++){ const t = n/22*6.2832; sun.push([c + R*Math.cos(t), R*Math.sin(t)]); }
+      k.shape(sun, '#ffe7a6');
+      for(let n=0;n<4;n++){ const a = c - R + 0.012 + n*0.034, th = 0.020 - n*0.004; k.shape([[a,-.12],[a+th,-.12],[a+th,.12],[a,.12]], '#a12c69'); }
+      for(const a of [k.F + 0.20, k.F + 0.14]) k.shape([[a,-.2],[a+0.008,-.2],[a+0.008,.2],[a,.2]], 'rgba(255,214,150,.55)');
+    } },
+
+  { id: 'racer', name: 'Racer', base: ['#0f1115','#14171c','#1a1e24'], edge: 'rgba(210,220,232,.45)', sw: ['#14171c','#2fc4b2','#e2437f'],
+    art(k){                                              // three stripes, set off to one side
+      k.strip(k.F - 0.3, k.T, -0.098, -0.064, '#2fc4b2');
+      k.strip(k.F - 0.3, k.T, -0.052, -0.018, '#f1ede2');
+      k.strip(k.F - 0.3, k.T, -0.006,  0.028, '#e2437f');
+    } },
+
+  { id: 'chevron', name: 'Chevron', base: ['#ece2cc','#f1e9d7','#f6f0e2'], edge: 'rgba(40,52,74,.55)', sw: ['#f1e9d7','#1d3557','#e76f51'],
+    art(k){                                              // arrows up the board, toward the nose
+      const cols = ['#1d3557','#2a9d8f','#e76f51'];
+      for(let n=0;n<6;n++){
+        const a = k.F - 0.06 + n*0.125;
+        k.shape([[a,-.17],[a+.10,0],[a,.17],[a-.052,.17],[a+.048,0],[a-.052,-.17]], cols[n % 3]);
+      }
+    } },
+
+  { id: 'bolt', name: 'Bolt', base: ['#27185a','#392385','#4b2eab'], edge: 'rgba(226,214,255,.55)', sw: ['#392385','#ffd23f','#ff4f9a'],
+    art(k){                                              // one long zigzag, with its shadow
+      const mk = (da, db) => { const L = [], Rr = [];
+        for(let n=0;n<8;n++){ const a = k.F - 0.12 + n*0.115 + da, b = (n % 2 ? 0.052 : -0.052) + db; L.push([a + 0.02, b - 0.034]); Rr.push([a - 0.02, b + 0.034]); }
+        return L.concat(Rr.reverse()); };
+      k.shape(mk(-0.016, 0.014), '#ff4f9a');
+      k.shape(mk(0, 0), '#ffd23f');
+    } },
+
+  { id: 'confetti', name: 'Confetti', base: ['#111318','#15181e','#1a1e25'], edge: 'rgba(210,220,232,.45)', sw: ['#15181e','#ff4f9a','#2fd3c0','#ffd23f'],
+    art(k){                                              // scattered shapes
+      const cols = ['#ff4f9a','#2fd3c0','#ffd23f','#f4f1ea'];
+      for(let n=0;n<30;n++){
+        const a = k.F - 0.04 + dh(n,1)*0.66, b = (dh(n,2) - 0.5)*0.27, rot = dh(n,3)*6.2832, sz = 0.017 + dh(n,4)*0.014;
+        const at = (x, y) => [a + x*Math.cos(rot) - y*Math.sin(rot), b + x*Math.sin(rot) + y*Math.cos(rot)];
+        const pts = n % 3 === 0 ? [at(sz,0), at(-sz*.6, sz*.9), at(-sz*.6, -sz*.9)]
+                  : n % 3 === 1 ? [at(-sz*1.5, -sz*.32), at(sz*1.5, -sz*.32), at(sz*1.5, sz*.32), at(-sz*1.5, sz*.32)]
+                  : Array.from({length: 9}, (_, q) => at(sz*.62*Math.cos(q/9*6.2832), sz*.62*Math.sin(q/9*6.2832)));
+        k.shape(pts, cols[n % 4]);
+      }
+    } },
+
+  { id: 'ridgeline', name: 'Ridgeline', base: ['#123527','#1f553f','#2f7a5a'], edge: 'rgba(214,240,226,.5)', sw: ['#1f553f','#e4f0e8','#0d2a1f'],
+    art(k){                                              // a far range, a near range, a moon
+      const far = k.F + 0.27, near = k.F + 0.15;
+      k.shape([[far-.2,-.2],[far,-.2],[far+.075,-.115],[far+.035,-.07],[far+.135,-.005],[far+.06,.05],[far+.10,.10],[far+.02,.2],[far-.2,.2]], '#e4f0e8');
+      k.shape([[near-.6,-.2],[near+.02,-.2],[near+.07,-.13],[near+.03,-.085],[near+.085,-.03],[near+.04,.02],[near+.10,.085],[near+.05,.13],[near+.075,.2],[near-.6,.2]], '#0d2a1f');
+      const m = []; for(let n=0;n<12;n++){ const t = n/12*6.2832; m.push([k.F + 0.50 + 0.022*Math.cos(t), 0.055 + 0.022*Math.sin(t)]); }
+      k.shape(m, '#f4f1ea');
+    } },
+];
+function deckOf(){ return DECKS.find(d => d.id === deck) || DECKS[0]; }
+
+// Board or skis — purely what is strapped to your feet. The riding underneath
+// is identical either way.
+function drawBoard(){ rigSetup(); ride === 'skis' ? drawSkis() : drawSnowboard(); }
+
+function drawSnowboard(){
+  const s = stance === 'goofy' ? -1 : 1;                // regular: left foot forward, toes to the right
+  const F0 = RIG_FOOT, TIP = F0 + 0.64, WIDE = F0 + 0.40;      // a long nose ahead of the binding
+  const hw = a => 0.127 + 0.021 * clamp(a/WIDE, 0, 1)**2;
+  deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du));          // it sits in the snow
+  const D = deckOf();
+  const t0 = deckPt(F0 - 0.1, 0, 0), t1 = deckPt(TIP, 0, 0.05);
+  const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
+  g.addColorStop(0, D.base[0]); g.addColorStop(.55, D.base[1]); g.addColorStop(1, D.base[2]);
+  const out = deckOutline(-0.2, WIDE, TIP, hw, 0.05, 0, 0);
+  poly(out, g);
+  {
+    const lift = a => a > WIDE ? 0.05 * ((a - WIDE)/(TIP - WIDE))**2 : 0;       // the art follows the rocker
+    const P = (a, b) => deckPt(a, b, lift(a) + 0.001);
+    const kit = { F: F0, T: TIP,
+      shape: (pts, fill) => poly(pts.map(([a, b]) => P(a, b)), fill),
+      strip: (a0, a1, bl, br, fill) => {                 // subdivided: a straight stripe bends through this lens
+        const L = [], Rr = [];
+        for(let n=0;n<=8;n++){ const a = lerp(a0, a1, n/8); L.push(P(a, bl)); Rr.push(P(a, br)); }
+        poly(L.concat(Rr.reverse()), fill);
+      } };
+    ctx.save();
+    ctx.beginPath(); out.forEach((q, n) => n ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.clip();
+    if(D.art) D.art(kit);
+    // a lacquered topsheet: a soft band of sky on the sun's side, the far rail in shade
+    kit.strip(F0 - 0.3, TIP + 0.05, -0.118, -0.070, 'rgba(255,255,255,.13)');
+    kit.strip(F0 - 0.3, TIP + 0.05, -0.104, -0.088, 'rgba(255,255,255,.12)');
+    kit.strip(F0 - 0.3, TIP + 0.05,  0.090,  0.200, 'rgba(4,12,30,.20)');
+    ctx.restore();
+  }
+  poly(out, null, D.edge, 1.5);
+  // snow riding on the deck
+  // (a full scatter on the plain deck, where it is the only decoration; just a dusting over a graphic)
+  const snow = D.art ? [[0.13,0.060,0.034,0.022,2],[0.50,-0.045,0.026,0.018,3]]
+                     : [[0.34,-0.035,0.062,0.036,1],[0.21,0.052,0.046,0.030,2],[0.46,0.030,0.036,0.024,3],[0.28,0.085,0.022,0.016,4]];
+  for(const [ca, cb, ra, rb, sd] of snow){
+    const pts = [];
+    for(let k=0;k<11;k++){ const t = k/11*6.2832, j = 0.72 + 0.5*rnd(k, sd, 81); pts.push(deckPt(F0 + ca + ra*j*Math.cos(t), s*cb + rb*j*Math.sin(t), 0.004)); }
+    poly(pts, 'rgba(248,251,255,.94)', 'rgba(110,132,168,.28)', 1);
+  }
+
+  /* The front foot. Boot frame: p metres from heel toward toe, q metres across
+     the foot toward the nose. The binding is turned a little toward the nose,
+     as front bindings are. Sized to sit inside the deck's edges: no overhang.
+     Black boot, black binding — the edges carry a thin light line so the
+     shapes still read against each other. */
+  const BS = 0.74, BA = 0.26, sb = Math.sin(BA), cb = Math.cos(BA);
+  const bootAB = (pp, q) => [F0 + BS*(pp*sb + q*cb), s*BS*(pp*cb - q*sb)];
+  const bootPt = (pp, q, u) => { const [a, b] = bootAB(pp, q); return deckPt(a, b, u); };
+  const outline = (k, u) => [[-.150,-.036],[-.157,0],[-.150,.036],[-.120,.050],[.080,.056],[.130,.045],[.156,.016],[.156,-.016],[.130,-.045],[.080,-.056],[-.120,-.050]]
+                              .map(([pp, q]) => bootPt(pp*k, q*k, u));
+  poly(outline(1.07, 0.012), '#06080b', 'rgba(150,176,200,.30)', 1);            // baseplate
+  for(const [u, col] of [[.03,'#0f1216'],[.05,'#15191e'],[.07,'#1b2026'],[.088,'#242a31']]) poly(outline(1, u), col);    // the boot, built up
+  poly(outline(1, .088), null, 'rgba(170,192,214,.22)', 1);
+  for(const [p0, p1] of [[-.060,-.010],[.086,.124]])                             // ankle strap, toe strap
+    poly([bootPt(p0,-.064,.096), bootPt(p1,-.064,.096), bootPt(p1,.064,.096), bootPt(p0,.064,.096)], '#06080b', 'rgba(165,190,212,.42)', 1);
+
+  // the shin: out of the boot, back toward you and off the bottom of the frame
+  const [aa, ab] = bootAB(-0.10, 0);
+  const af = aa*rig.cs - ab*rig.sn, ar = aa*rig.sn + ab*rig.cs;
+  const leg = [[af, ar, 0.15, 0.088], [0.11, ar*0.55, 0.44, 0.130], [0.0, 0, 0.62, 0.17]];
+  limb(leg, '#2b333e');
+  const hl = leg.map(([f, r, h]) => rigPt(f, r - s*0.022, h + 0.02));                                // a little light on the cloth
+  ctx.strokeStyle = 'rgba(140,164,194,.16)'; ctx.lineWidth = rig.kf * 0.036; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(hl[0][0], hl[0][1]); ctx.lineTo(hl[1][0], hl[1][1]); ctx.lineTo(hl[2][0], hl[2][1]); ctx.stroke();
+}
+
+/* Fat powder skis: the tips running out ahead of you, a boot and a shin on
+   each. The inside ski leads in a turn. */
+function drawSkis(){
+  const turn = clamp(S.turn * 2, -1, 1);
+  const hw = () => 0.060;
+  for(const side of [-1, 1]){
+    const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.92;
+    deckShade(du => deckOutline(-0.2, TIP - 0.2, TIP, () => 0.076, 0.03, b0 + 0.010, du));
+    const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, 0.07);
+    const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
+    const D = deckOf();
+    g.addColorStop(0, D.base[0]); g.addColorStop(.6, D.base[1]); g.addColorStop(1, D.base[2]);
+    poly(deckOutline(-0.2, TIP - 0.2, TIP, hw, 0.07, b0, 0), g, D.edge, 1.4);
+    const boot = (k, u) => [[-.14,-.045],[-.14,.045],[.10,.050],[.165,.030],[.165,-.030],[.10,-.050]]
+                             .map(([a, b]) => deckPt(F0 + a*k, b0 + b*k, u));
+    poly(boot(1.12, 0.012), '#06080b');
+    for(const [u, col] of [[.04,'#0f1216'],[.08,'#191e24'],[.12,'#242a31']]) poly(boot(1, u), col);
+    poly(boot(1, .12), null, 'rgba(170,192,214,.22)', 1);
+    poly([deckPt(F0+.04, b0-.054, .125), deckPt(F0+.085, b0-.054, .125), deckPt(F0+.085, b0+.054, .125), deckPt(F0+.04, b0+.054, .125)], '#06080b', 'rgba(165,190,212,.42)', 1);   // buckle strap
+    const a0 = F0 - 0.07, f0 = a0*rig.cs - b0*rig.sn, r0 = a0*rig.sn + b0*rig.cs;
+    limb([[f0, r0, 0.18, 0.125], [0.12, r0*0.8, 0.44, 0.150], [0.0, r0*0.6, 0.62, 0.17]], '#2b333e');
+  }
+}
+
+function drawVignette(){
+  // warm light spilling in from the sun's side of the frame
+  const s = sunScreen();
+  if(s){
+    const p = rollPt(s.sx, s.sy);
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, Math.hypot(W, H) * 0.85);
+    g.addColorStop(0,   'rgba(255,236,196,.30)');
+    g.addColorStop(.45, 'rgba(255,236,196,.08)');
+    g.addColorStop(1,   'rgba(255,236,196,0)');
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  }
+  const R = Math.hypot(W, H) * 0.5;
+  const v = ctx.createRadialGradient(W/2, H*0.46, R*0.55, W/2, H*0.46, R*1.12);
+  v.addColorStop(0, 'rgba(10,26,52,0)');
+  v.addColorStop(1, 'rgba(10,26,52,.15)');
+  ctx.fillStyle = v; ctx.fillRect(0,0,W,H);
+}
+
+// With a mouse the board follows a point on the screen, so that point is worth
+// seeing. With thumbs or keys there is nothing to aim, and nothing is drawn.
+function drawReticle(){
+  if(mode !== 'ride' || ctl.src !== 'mouse') return;
+  const E = S.eye;
+  ctx.lineWidth = 3.4; ctx.strokeStyle = 'rgba(20,40,70,.22)';
+  ctx.beginPath(); ctx.arc(E.x, E.y, 8, 0, 6.2832); ctx.stroke();
+  ctx.lineWidth = 1.4; ctx.strokeStyle = 'rgba(255,255,255,.80)';
+  ctx.beginPath(); ctx.arc(E.x, E.y, 8, 0, 6.2832); ctx.stroke();
+}
+
+const clock = s => Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0');
+const SANS = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif';
+function drawHUD(){
+  if(mode !== 'ride') return;
+  const u = UI, x = SAFE.l + 20*u, y = SAFE.t + 18*u;
+  ctx.save();
+  ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  ctx.shadowColor = 'rgba(16,40,80,.55)'; ctx.shadowBlur = 7*u;
+  ctx.fillStyle = 'rgba(255,255,255,.86)';
+  ctx.font = `500 ${15*u}px ${SANS}`;
+  ctx.fillText((S.dist/1000).toFixed(2) + ' km', x, y);
+  ctx.fillStyle = 'rgba(255,255,255,.62)';
+  ctx.font = `400 ${12.5*u}px ${SANS}`;
+  ctx.fillText(clock(S.rt), x, y + 21*u);
+  // hang time: counts while you are up, lingers a moment once you are down
+  const showAir = S.air ? clamp((S.airT - 0.25) / 0.2, 0, 1) : clamp(1 - (S.rt - S.lastAirAt - 1.2) / 0.8, 0, 1);
+  if(showAir > 0 && (S.air || S.lastAir > 0.45)){
+    ctx.fillStyle = `rgba(255,255,255,${.78 * showAir})`;
+    ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + 40*u);
+  }
+
+  // thumbs: a soft glow under the side you are holding, so the screen answers
+  if(ctl.src === 'thumb'){
+    for(const side of [-1, 1]){
+      let held = false;
+      for(const s of ctl.touches.values()) if(s === side) held = true;
+      const a = held ? .16 : (hintT < 9 ? .07 * clamp((9 - hintT)/1.5, 0, 1) : 0);
+      if(a <= 0) continue;
+      const cx = side < 0 ? 0 : W, r = Math.min(W, H) * 0.42;
+      const g = ctx.createRadialGradient(cx, H, 0, cx, H, r);
+      g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.shadowBlur = 0; ctx.fillStyle = g; ctx.fillRect(side < 0 ? 0 : W - r, H - r, r, r);
+    }
+  }
+  // how to steer, said once
+  if(hintT < 9){
+    const a = clamp(hintT / 0.9, 0, 1) * clamp((9 - hintT) / 1.6, 0, 1);
+    ctx.textAlign = 'center'; ctx.shadowBlur = 8*u;
+    ctx.fillStyle = `rgba(255,255,255,${.92*a})`;
+    ctx.font = `400 ${16*u}px ${SANS}`;
+    ctx.fillText(ctl.src === 'thumb' ? 'Hold a thumb on either side to turn'
+               : ctl.src === 'keys'  ? 'Hold ← or → to turn'
+               : 'Look where you want to go', W/2, H*0.30);
+  }
+  ctx.restore();
+}
+
+/* ══ overlays ═════════════════════════════════════════════════════════════ */
+const ov = document.getElementById('ov'), ovCard = document.getElementById('ovCard');
+const pauseBtn = document.getElementById('pauseBtn');
+function cardHTML(){
+  const touch = ctl.src === 'thumb';
+  const how = touch
+    ? 'Rest a thumb on each side of the screen.<br>Hold left to turn left, right to turn right. Let go and you glide.'
+      + (innerHeight > innerWidth ? '<br>Turn your phone sideways for the widest view.' : '')
+    : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Space to pause.';
+  const body = started
+    ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you. It is still there when you are ready.</p>
+       <button class="bigbtn" id="goBtn">Keep riding</button>`
+    : `<p>A wide-open field, a low sun, and nowhere to be.<br>Turn when you feel like it.</p>
+       <button class="bigbtn" id="goBtn">Drop in</button>`;
+  return `<h1>POWDER</h1>${body}
+    <div class="how">${how}</div>
+    <div class="row">
+      <button class="chip" id="rideBtn">${ride === 'skis' ? 'Skis' : 'Snowboard'}</button>
+      ${ride === 'board' ? `<button class="chip" id="stanceBtn">${stance === 'goofy' ? 'Goofy' : 'Regular'}</button>` : ''}
+      <button class="chip" id="deckBtn"><span class="sw" style="background:linear-gradient(135deg,${deckOf().sw.join(',')})"></span>${deckOf().name}</button>
+      <button class="chip" id="pitchBtn">${pitchOf().name}</button>
+      <button class="chip" id="sndBtn">Sound ${sound ? 'on' : 'off'}</button>
+      ${started ? '<button class="chip" id="newBtn">New field</button>' : ''}
+      <a class="chip" href="../">Sandbox</a>
+    </div>`;
+}
+function showCard(){
+  ovCard.innerHTML = cardHTML();
+  ov.classList.remove('hide'); pauseBtn.classList.add('hide'); CV.classList.remove('riding');
+  document.getElementById('goBtn').addEventListener('click', begin);
+  document.getElementById('rideBtn').addEventListener('click', () => { ride = ride === 'board' ? 'skis' : 'board'; savePrefs(); showCard(); });
+  document.getElementById('sndBtn').addEventListener('click', () => { sound = !sound; savePrefs(); showCard(); });
+  document.getElementById('deckBtn').addEventListener('click', () => {
+    deck = DECKS[(DECKS.indexOf(deckOf()) + 1) % DECKS.length].id; savePrefs(); showCard();
+  });
+  // a different hill is a different run: the snow under you is no longer where it was
+  document.getElementById('pitchBtn').addEventListener('click', () => {
+    pitch = PITCHES[(PITCHES.indexOf(pitchOf()) + 1) % PITCHES.length].id; applyPitch(); savePrefs();
+    started = false; newRun(); showCard();
+  });
+  const sb = document.getElementById('stanceBtn');
+  if(sb) sb.addEventListener('click', () => { stance = stance === 'goofy' ? 'regular' : 'goofy'; savePrefs(); showCard(); });
+  const nb = document.getElementById('newBtn');
+  if(nb) nb.addEventListener('click', () => { started = false; newRun(); showCard(); });
+}
+let wake = null;
+function begin(){
+  if(mode === 'ride') return;
+  started = true; mode = 'ride';
+  startBed();
+  ov.classList.add('hide'); pauseBtn.classList.remove('hide'); CV.classList.add('riding');
+  // keep the screen on while you ride; long glides are the point
+  try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {}); }catch(e){}
+}
+function pause(){
+  if(mode !== 'ride') return;
+  mode = 'menu';
+  bedStop(); ctl.touches.clear(); ctl.kl = ctl.kr = false;
+  try{ if(wake){ wake.release(); wake = null; } }catch(e){}
+  showCard();
+}
+
+/* ══ loop ═════════════════════════════════════════════════════════════════ */
+let last = performance.now();
+function frame(now){
+  // Clamp rather than skip: the first rAF timestamp can predate `last`, and a
+  // zero-length step is harmless where a skipped one would leave no camera.
+  const dt = clamp((now - last) / 1000, 0, 1/20);
+  last = now;
+  update(dt);
+  if(mode === 'ride') bedSet(clamp(S.v / 14, 0, 1.2) * (1 + 0.25*S.ext), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1));
+  render();
+  requestAnimationFrame(frame);
+}
+resize();
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 250));
+newRun();
+showCard();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

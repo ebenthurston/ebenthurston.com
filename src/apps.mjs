@@ -33,6 +33,13 @@ export const apps = [
     category: 'GameApplication',
   },
   {
+    slug: 'powder-2',
+    name: 'Powder 2.0',
+    description:
+      'A relaxing first-person snowboard ride through an open powder field, with jumps and cliff drops if you want them. Steer with two thumbs on a phone.',
+    category: 'GameApplication',
+  },
+  {
     slug: 'intercept',
     name: 'Intercept',
     description:
