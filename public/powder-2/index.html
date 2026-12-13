@@ -1546,11 +1546,19 @@ function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
   let dx = X1A*X1KX*c1 + X2A*X2KX*c2;
   let dz = -TANS + R1A*R1K*Math.cos(wz*R1K) + hf*R2A*R2K*Math.cos(wz*R2K + 1.7)
            + X1A*X1KZ*c1 - X2A*X2KZ*c2;
-  const ft = featNear(wx, wz);                       // a drift or a ledge shades like any other slope
-  /* (A drop's shelf is lit as if it barely flattened at all.
-     Under a sun this low, level snow takes the light so thinly that the whole
-     shelf went blue, as though a cloud sat on it.) */
-  if(ft){ const u = featU(ft, wx, wz); dx += featDx(ft, wx, u); dz += featW(ft, wx) * featPd(ft, u) * (ft.drop && u < 0 ? 0.15 : 1); }
+  const ft = featNear(wx, wz);                       // a drift shades like any other slope
+  /* A cliff's mound is one plain sunlit white. It used to be shaded like any
+     slope, and since the tone is read in bands that travel with you, the blue
+     on its flanks slid about as you rode at it, like cloud blowing over. The
+     rocks and the rim mark the edge; the snow there says nothing. */
+  let plain = 0;
+  if(ft){
+    const u = featU(ft, wx, wz);
+    if(ft.drop){
+      const t = u < 0 ? clamp((u + ft.Lr) / (ft.Lr * 0.45), 0, 1) : 1 - clamp((u - F_FACE) / ft.Ls, 0, 1);
+      plain = featW(ft, wx) * t*t*(3 - 2*t);
+    } else { dx += featDx(ft, wx, u); dz += featW(ft, wx) * featPd(ft, u); }
+  }
   let L = (-dx*SUNV[0] + SUNV[1] - dz*SUNV[2]) / Math.sqrt(1 + dx*dx + dz*dz);
   // wind-worked drifts close in, so the snow underfoot is not a blank sheet
   if(f < 160) L += (vnoise(wx*0.19, wz*0.075, 31) - .5) * 0.15 * (1 - f/160);
@@ -1559,7 +1567,8 @@ function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
      turns blue quickly where it does not — so most of the range goes to the
      turn into shade, and only a little to how squarely a lit face is lit. */
   const u = clamp((L - 0.33) / 0.25, 0, 1);
-  return 0.60 * u*u*(3 - 2*u) + 0.40 * clamp((L - 0.40) / 0.30, 0, 1);
+  const lit = 0.60 * u*u*(3 - 2*u) + 0.40 * clamp((L - 0.40) / 0.30, 0, 1);
+  return lit + (0.94 - lit) * plain;
 }
 let gv = null, gHalf = null;
 /* The snow's tone is painted small and enlarged. Painted at full size it was a
@@ -1752,36 +1761,13 @@ function shadowPath(sm, grow){
    strength to fake a soft edge, and every nest showed as a line running the
    length of the shadow. The softness now comes from where they are drawn:
    onto the small ground canvas, which is enlarged with smoothing. */
-/* A fir's shadow under this sun is thirty metres long and four or five wide,
-   and it lies back up the hill toward you — so you ride across them all the
-   time. Out on the slope that is the best thing in the picture. Under the
-   board it is a slab of blue the width of the screen that sweeps through and
-   is gone, and swings about with every turn: it read as cloud shadow racing
-   over the snow, which nothing in a still sky explains. So a shadow keeps its
-   full weight out where it shapes the ground and pales as it comes in to
-   you — by the last few metres it is a breath of shade, not a slab. Laid in
-   as a fade up the screen, since on snow nearer is lower. */
-const SHADE_NEAR = [[3, .22], [5, .30], [8, .44], [12, .62], [18, .84], [28, 1]];   // [metres off, how much of it is left]
-function nearShade(al){
-  const yAt = d => { const x = cam.x + d*cam.sy, z = cam.z + d*cam.cy; return screenOf(projRaw(x, surfY(x, z), z)).sy; };
-  const y0 = yAt(SHADE_NEAR[0][0]);
-  let y1 = yAt(SHADE_NEAR[SHADE_NEAR.length-1][0]);
-  if(!(y1 < y0 - 24)) y1 = y0 - 24;                    // over a crest, or looking straight down from the air
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  let last = 0;
-  for(const [d, k] of SHADE_NEAR){
-    const t = clamp(Math.max(last, (y0 - yAt(d)) / (y0 - y1)), 0, 1);
-    g.addColorStop(t, `rgba(70,104,170,${al * k})`); last = t;
-  }
-  return g;
-}
 const SH_BANDS = [[0, 50, .34, 18, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .15, 4, 1]];
 function drawShadows(){
   for(const [d0, d1, a, NS, grow] of SH_BANDS){
     const list = [];
     for(const t of casters) if(t.scz >= d0 && t.scz < d1) list.push(shadowSamples(t, (t.rock || t.soft) ? 7 : NS));
     if(!list.length) continue;
-    ctx.fillStyle = d0 === 0 ? nearShade(a * 1.08) : `rgba(70,104,170,${a * 1.08})`;
+    ctx.fillStyle = `rgba(70,104,170,${a * 1.08})`;
     ctx.beginPath();
     for(const sm of list) shadowPath(sm, grow);
     ctx.fill();
