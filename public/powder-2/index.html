@@ -7,6 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b1522">
+<meta name="apple-mobile-web-app-title" content="Powder">
+<link rel="manifest" href="/powder-2/manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/powder-2/icon-180.png">
 <meta http-equiv="Cache-Control" content="no-store" />
 <title>Powder 2.0 — an open field</title>
 <style>
@@ -116,9 +119,21 @@ let sound = true, started = false, hintT = 0;
    An iPhone's browser does not offer this to a page at all; there the way to
    lose the bars is to add the page to the Home Screen. */
 const FS_EL = document.documentElement, FS_GO = FS_EL.requestFullscreen || FS_EL.webkitRequestFullscreen;
-const FS_OK = !!FS_GO && (document.fullscreenEnabled || document.webkitFullscreenEnabled) === true;
+/* Opened from its own icon on the home screen there is no browser around it,
+   so nothing to hide and nowhere to go back to. */
+const APP = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const FS_OK = !APP && !!FS_GO && (document.fullscreenEnabled || document.webkitFullscreenEnabled) === true;
 let full = matchMedia('(pointer: coarse)').matches;
 const fsNow = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+/* A phone's browser says when it is willing to put the page on the home
+   screen. Keep hold of that, and offer it as a button in our own menu. */
+let install = null;
+addEventListener('beforeinstallprompt', e => {
+  if(!matchMedia('(pointer: coarse)').matches) return;
+  e.preventDefault(); install = e;
+  if(mode !== 'ride') showCard();
+});
+addEventListener('appinstalled', () => { install = null; if(mode !== 'ride') showCard(); });
 function goFull(on){                        // only ever called from a tap: browsers refuse it otherwise
   if(!FS_OK || on === fsNow()) return;
   try{
@@ -2458,14 +2473,17 @@ function cardHTML(){
       <button class="chip" id="pitchBtn">${pitchOf().name}</button>
       <button class="chip" id="sndBtn">Sound ${sound ? 'on' : 'off'}</button>
       ${FS_OK ? `<button class="chip" id="fullBtn">Full screen ${full ? 'on' : 'off'}</button>` : ''}
+      ${install ? '<button class="chip" id="instBtn">Add to home screen</button>' : ''}
       ${started ? '<button class="chip" id="newBtn">New field</button>' : ''}
-      <a class="chip" href="../">Sandbox</a>
+      ${APP ? '' : '<a class="chip" href="../">Sandbox</a>'}
     </div>`;
 }
 function showCard(){
   ovCard.innerHTML = cardHTML();
   ov.classList.remove('hide'); pauseBtn.classList.add('hide'); CV.classList.remove('riding');
   document.getElementById('goBtn').addEventListener('click', () => { if(full) goFull(true); begin(); });
+  const ib = document.getElementById('instBtn');
+  if(ib) ib.addEventListener('click', () => { const q = install; install = null; if(q) q.prompt(); showCard(); });
   const fb = document.getElementById('fullBtn');
   if(fb) fb.addEventListener('click', () => { full = !full; savePrefs(); goFull(full); showCard(); });
   document.getElementById('rideBtn').addEventListener('click', () => { ride = ride === 'board' ? 'skis' : 'board'; savePrefs(); showCard(); });
