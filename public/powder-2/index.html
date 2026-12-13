@@ -102,10 +102,32 @@ const EYE = 1.58;                          // eye height above the snow (m)
 const SILPAD = 340, SILW = 15;
 let SILN = Math.ceil((W + 2*SILPAD) / SILW) + 1;
 const silX = c => c*SILW - SILPAD;
-// Depth slabs for terrain occlusion: silPre[c][k] is the highest snow in
-// column c that lies NEARER than SLB[k] metres. A tree behind a crest checks
-// the slab just short of its own depth.
-const SLB = [10, 16, 25, 38, 58, 88, 134, 650], NSLAB = SLB.length;
+/* Terrain occlusion: silPre[c][k] is the highest snow in column c that lies
+   no further off than SLB[k] metres, and anything behind a crest asks for the
+   band just short of its own distance (occY, below).
+   One band for every step of the sweep that fills them. There used to be
+   eight, and between a band's edge and the thing asking lay ground nobody
+   looked at — up to a third of the way to it. A cliff edge hidden behind a
+   roll of snow twelve metres ahead came through that snow the moment it was
+   twenty metres off: its rocks, its rim and its shadows, each in its own
+   frame, as each crossed the line. */
+const SLB_K = 1.13, SLB_LOG = Math.log(SLB_K);
+/* From a metre out: looking down a steep hill, the snow two metres in front
+   of the board is on screen, and a boulder just off your shoulder can stand
+   half behind it. */
+const SLB = (() => { const a = []; for(let f = 1.0; f <= 650; f *= SLB_K) a.push(f); return a; })(), NSLAB = SLB.length;
+function occY(sx, cz){                               // the highest nearer snow on screen in this direction, or 1e9 for none
+  if(!cam.silPre) return 1e9;
+  const m = cz - clamp(cz * 0.12, 1.5, 4);           // short of the thing itself, so its own ground never hides it
+  if(m < SLB[0]) return 1e9;
+  const k = Math.min(NSLAB-1, Math.floor(Math.log(m / SLB[0]) / SLB_LOG + 1e-9));
+  const c = (sx + SILPAD) / SILW, c0 = Math.floor(c);
+  if(c0 < 0 || c0 >= SILN-1) return 1e9;
+  const a = cam.silPre[c0*NSLAB + k], b = cam.silPre[(c0+1)*NSLAB + k];
+  if(a > 1e8) return b;
+  if(b > 1e8) return a;
+  return a + (b - a) * (c - c0);                     // between the columns, not snapped to one: a slanting crest has no steps in it
+}
 
 let mode = 'menu';                         // menu (title or paused) | ride
 let ride = 'board';                        // board | skis — what is strapped to your feet
@@ -769,19 +791,11 @@ function gatherVisible(){
        global silhouette is useless here: it includes ground beyond the tree,
        which can never occlude it). Fully hidden trees are dropped — so they
        stop pulling the eye too; a hidden base is clipped to the crest line. */
-    if(cam.silPre){
-      const oc = Math.round((p.sx + SILPAD) / SILW);
-      if(oc >= 0 && oc < SILN){
-        let k = -1; while(k+1 < NSLAB && SLB[k+1] <= p.cz - 4) k++;
-        if(k >= 0){
-          const occY = cam.silPre[oc*NSLAB + k];
-          if(occY < 1e8 && p.sy > occY + 2){
-            if(q.sy > occY + 1) continue;      // wholly behind the crest
-            t.clipY = occY + 1;                // only the part above it shows
-          }
-        }
-      }
-    }
+    { const oy = occY(p.sx, p.cz);
+      if(oy < 1e8 && p.sy > oy + 2){
+        if(q.sy > oy + 1) continue;            // wholly behind the crest
+        t.clipY = oy + 1;                      // only the part above it shows
+      } }
 
     t.p = p; t.q = q;
     // the visual centre of mass, and its apparent size — one definition shared
@@ -843,29 +857,40 @@ function gatherLips(){
       const z = f.z + lipOff(f, x - f.x);
       const p = proj(x, surfY(x, z), z);
       if(!p){ pts.push(null); continue; }
-      p.w = featW(f, x); p.hid = groundHidden(p);
+      p.w = featW(f, x);
+      p.occ = occY(p.sx, p.cz);                        // drawLip cuts the edge off along this line
+      p.hid = p.sy - 30 > p.occ;                       // so far down behind it that not even the dark past the edge shows
       if(!p.hid && p.sx > -40 && p.sx < W + 40) seen++;
       pts.push(p);
     }
-    if(!seen) continue;
     const rocks = [];
     if(f.drop) for(const k of lipRocks(f)){
       const x = f.x + k.dx, z = f.z + lipOff(f, k.dx) + k.u;
       const base = projRaw(x, surfY(x, z), z);
-      if(base.cz < 0.6 || base.cz > LIP_D) continue;   // under your board now, or too far to matter
+      /* Gone when it is behind the lens or off the side of the frame — not
+         when it is level with your feet. Looking down a steep hill you can see
+         the snow half a metre in front of the board, so a stone going past
+         your shoulder is still in the corner of the picture then; taken out by
+         its distance along the ground, it vanished while it was the biggest
+         thing on screen. Now it slides out by the edge, and thins over its
+         last half-metre from the lens in case it has not. */
+      const vz = -base.cy*cam.sp + base.cz*cam.cp;
+      if(vz < 0.5 || base.cz > LIP_D) continue;
       const h = k.rr * 0.9;
       const p = screenOf(base), q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + h });
       // behind a nearer roll of the hill: gone if all of it is, cut off at the crest if only its foot is
       let clipY;
-      const oc = Math.round((p.sx + SILPAD) / SILW);
-      if(cam.silPre && oc >= 0 && oc < SILN){
-        let s = -1; while(s+1 < NSLAB && SLB[s+1] <= p.cz - 4) s++;
-        const occY = s >= 0 ? cam.silPre[oc*NSLAB + s] : 1e9;
-        if(occY < 1e8 && p.sy > occY + 2){ if(q.sy > occY + 1) continue; clipY = occY + 1; }
-      }
+      const oy = occY(p.sx, p.cz);
+      if(oy < 1e8 && p.sy > oy + 2){ if(q.sy > oy + 1) continue; clipY = oy + 1; }
+      const R = Math.max(1.5, lerp(p.k, q.k, 0.55) * k.rr);
+      if(p.sx - R*1.3 > W + 60 || p.sx + R*1.3 < -60 || Math.min(p.sy, q.sy) - R*0.5 > H + 80) continue;
       rocks.push({ key: 'r', seed: k.seed, dark: true, rock: true, x, z, h, cr: k.rr, tr: k.rr*0.68, tint: k.tint,
-                   p, q, clipY, R: Math.max(1.5, lerp(p.k, q.k, 0.55) * k.rr) });
+                   p, q, clipY, R, near: clamp((vz - 0.5) / 0.6, 0, 1) });
     }
+    /* (The stones used to wait for the edge: until some of the rim itself was
+       in view none were drawn, however far they stood up over the roll in
+       front — and then all of them arrived in the one frame.) */
+    if(!seen && !rocks.length) continue;
     rocks.sort((a, b) => b.p.cz - a.p.cz);
     lips.push({ f, cz: c.cz, pts, rocks });
   }
@@ -956,25 +981,35 @@ function updateCamera(dt){
      nearest the vanishing line is the highest on screen, and trees stop well
      before it. */
   const SILL = 128;
-  for(let fi = 0; fi < 48; fi++){
-    const f = 2.5 * Math.pow(1.13, fi);                 // dense near, sparse far
-    if(f > 650) break;
+  for(let fi = 0; fi < NSLAB; fi++){
+    const f = SLB[fi];                                  // dense near, sparse far
     // Sweep wider than the strict frustum: a tree can sit well outside it and
     // still project into frame, and any column the sweep misses keeps a stale
     // value that leaves that tree standing above the snow.
     const halfL = f * 2.1 + 8;
-    let slab = 0; while(slab < NSLAB-1 && f > SLB[slab]) slab++;
+    /* Each row goes in as a line from one sample to the next, read off where
+       it crosses every column's centre. Dropped in as dots, a row left gaps —
+       the samples stand further apart on screen than the columns do — which
+       did not matter while each band held half a dozen rows, and with one row
+       to a band would leave holes in every one of them. */
+    let ax = 0, ay = 0, have = false;
     for(let li = 0; li <= SILL; li++){
       const l = -halfL + (2*halfL) * (li/SILL);
       const wx = S.x + f*cam.sy + l*cam.cy;
       const wz = S.z + f*cam.cy - l*cam.sy;
       const p = proj(wx, surfY(wx, wz), wz);
-      if(!p) continue;
-      const c = Math.round((p.sx + SILPAD) / SILW);
-      if(c < 0 || c >= SILN) continue;
-      if(p.sy < sil[c]) sil[c] = p.sy;
-      const si = c*NSLAB + slab;
-      if(p.sy < silPre[si]) silPre[si] = p.sy;
+      if(!p){ have = false; continue; }
+      const bx = (p.sx + SILPAD) / SILW, by = p.sy;
+      if(have){
+        const c0 = Math.max(0, Math.ceil(Math.min(ax, bx))), c1 = Math.min(SILN-1, Math.floor(Math.max(ax, bx)));
+        for(let c=c0;c<=c1;c++){
+          const sy = ay + (by - ay) * (c - ax) / (bx - ax);
+          if(sy < sil[c]) sil[c] = sy;
+          const si = c*NSLAB + fi;
+          if(sy < silPre[si]) silPre[si] = sy;
+        }
+      }
+      ax = bx; ay = by; have = true;
     }
   }
   /* The sweep steps out in distance by an eighth at a time, and a brink is
@@ -1276,6 +1311,10 @@ const rgb  = c => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2]
    faded over the last four metres so it would not swell across the frame,
    and what that did was dissolve the brink exactly when you were looking
    for it. An edge is solid until it is under your board. */
+/* And where a nearer roll of the hill stands in front of an edge, the edge is
+   cut off along that roll's own line — the rim, the dark beyond it, all of it
+   — so it comes up over the crest the way anything does. It used to be shown
+   or dropped a point at a time, so an edge arrived in pieces. */
 function lipRuns(P, ok){                             // maximal stretches of consecutive usable points
   const runs = []; let cur = null;
   for(let n=0;n<P.length;n++){
@@ -1292,6 +1331,17 @@ function drawLip(L){
   const ch  = n => vnoise(n*0.31 + 2.3, seed, 53);          // slow character along the edge, 0…1
   const ch2 = n => vnoise(n*0.39 + 9.1, seed, 54);
   const deep = f.drop ? 1 : 0.6;
+
+  ctx.save();
+  { let x0 = 0, any = false, x1 = 0;
+    ctx.beginPath();
+    for(const p of P){
+      if(!p) continue;
+      if(!any){ ctx.moveTo(p.sx - 8, -400); ctx.lineTo(p.sx - 8, Math.min(p.occ + 1.5, H + 400)); any = true; }
+      ctx.lineTo(p.sx, Math.min(p.occ + 1.5, H + 400)); x1 = p.sx; x0 = Math.min(p.occ + 1.5, H + 400);
+    }
+    if(any){ ctx.lineTo(x1 + 8, x0); ctx.lineTo(x1 + 8, -400); ctx.closePath(); ctx.clip(); }
+  }
 
   // the gap: darkest hard under the edge, easing off away from it
   for(let g=0; g<10; g++){                             // ten thin washes, each a little shorter: a falling-off with no steps in it
@@ -1319,10 +1369,11 @@ function drawLip(L){
     ctx.strokeStyle = `rgba(255,255,255,${0.95 * fade * Math.min(1, w*1.6)})`;
     ctx.beginPath(); ctx.moveTo(A.sx, A.sy + lw*0.5); ctx.lineTo(B.sx, B.sy + lw*0.5); ctx.stroke();
   }
+  ctx.restore();
 
   // the rock: the same boulders as anywhere else on the hill, kept dark and plain
   for(const t of L.rocks){
-    const a = ghost(t);                                // dead ahead at the last moment: it thins out, like a tree
+    const a = ghost(t) * t.near;                       // dead ahead at the last moment: it thins out, like a tree
     if(a < 0.02) continue;
     if(a < 1){ drawFaded(t, a); continue; }
     if(t.clipY === undefined){ drawTree(t); continue; }
@@ -1356,7 +1407,12 @@ function ghost(t){
   const half = t.soft ? t.cr + 1.6 : t.tr + 0.48;
   const lat = (Math.abs(t.p.cx) - half) / 0.8;              // > 0: it will miss you
   if(lat >= 1) return 1;
-  return Math.max(clamp(lat, 0, 1), clamp((t.p.cz - 1.4) / (t.seed !== undefined ? 2.2 : 5), 0, 1));      // edge stones stay solid until you are nearly on them
+  /* It thins out over about a third of a second, however fast you are going.
+     Over a fixed few metres it did at walking pace; at a real downhill speed
+     those metres are three frames, and a boulder swelling to a third of the
+     screen and gone in three frames is a flash. */
+  const stone = t.seed !== undefined;                // edge stones stay solid longest
+  return Math.max(clamp(lat, 0, 1), clamp((t.p.cz - 1.4) / Math.max(stone ? 2.2 : 5, S.v * (stone ? 0.30 : 0.38)), 0, 1));
 }
 
 function render(){
@@ -1638,13 +1694,8 @@ const SH_TREE = [[0, -1], [0.13, -1], [0.17, 1], [0.42, 0.74], [0.70, 0.40], [1,
 const SH_LOW  = [[0, .9], [.35, .92], [.7, .66], [.9, .36], [1, .04]];   // rounds off to a point: a blunt end made a box of it
 // Is this point of ground hidden behind a nearer crest? Same test the trees use.
 function groundHidden(p){
-  if(!cam.silPre) return false;
-  const oc = Math.round((p.sx + SILPAD) / SILW);
-  if(oc < 0 || oc >= SILN) return false;
-  let k = -1; while(k+1 < NSLAB && SLB[k+1] <= p.cz - 4) k++;
-  if(k < 0) return false;
-  const occY = cam.silPre[oc*NSLAB + k];
-  return occY < 1e8 && p.sy > occY + 2;
+  const oy = occY(p.sx, p.cz);
+  return oy < 1e8 && p.sy > oy + 2;
 }
 /* One object's shadow, as samples down its length: where the centre line lies
    on the snow, how wide it is there, how the ground tilts across it (so both
