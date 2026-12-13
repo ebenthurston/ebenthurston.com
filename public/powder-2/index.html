@@ -111,6 +111,22 @@ let deck = 'midnight';                     // which graphic is on the board (see
 let pitch = 'steep';                       // mellow | steep | steepest — how much hill (see PITCHES)
 let S = null, cam = null;
 let sound = true, started = false, hintT = 0;
+/* Take over the whole screen while riding. On by default where the browser's
+   own bars eat a real share of it — a phone or tablet — and off on a desk.
+   An iPhone's browser does not offer this to a page at all; there the way to
+   lose the bars is to add the page to the Home Screen. */
+const FS_EL = document.documentElement, FS_GO = FS_EL.requestFullscreen || FS_EL.webkitRequestFullscreen;
+const FS_OK = !!FS_GO && (document.fullscreenEnabled || document.webkitFullscreenEnabled) === true;
+let full = matchMedia('(pointer: coarse)').matches;
+const fsNow = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+function goFull(on){                        // only ever called from a tap: browsers refuse it otherwise
+  if(!FS_OK || on === fsNow()) return;
+  try{
+    const q = on ? FS_GO.call(FS_EL, { navigationUI: 'hide' })
+                 : (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    if(q && q.catch) q.catch(() => {});     // refused: ride on with the bars showing
+  }catch(e){}
+}
 /* Remembered between visits — a goofy rider should not have to say so twice.
    Storage can be refused (private windows, some file:// setups); then the
    choices simply last as long as the page. */
@@ -122,8 +138,9 @@ try{
   if(typeof p.deck === 'string') deck = p.deck;
   if(typeof p.pitch === 'string') pitch = p.pitch;
   if(p.sound === false) sound = false;
+  if(typeof p.full === 'boolean') full = p.full;
 }catch(e){}
-function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound })); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound, full })); }catch(e){} }
 
 function resize(){
   const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
@@ -564,8 +581,15 @@ function screenOf(c){
 
 let visible = [];               // trees in frame this tick, far → near
 let lips = [];                  // the edges of jumps and drops in frame, far → near
+/* Everything whose SHADOW can be seen, which is not the same as everything
+   that can be. The shadows run a couple of tree-heights back toward you, so a
+   tree that has slid out of the side of the frame, or just gone by, may still
+   have its shadow lying right across the snow ahead. Drawing shadows only for
+   the trees in view made that whole blue patch flash to white as its tree left. */
+const casters = [];
 function gatherVisible(){
-  visible.length = 0;
+  visible.length = 0; casters.length = 0;
+  const tanS = (W/2) / F * 1.14 + 0.12;
   const far = S.drawDist;
   const j0 = Math.floor((S.z - 28) / SP), j1 = Math.ceil((S.z + far) / SP);
   const lat = far * 1.15;
@@ -573,7 +597,14 @@ function gatherVisible(){
   for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
     const t = treeAt(i,j); if(!t) continue;
     const base = projRaw(t.x, surfY(t.x, t.z), t.z);
-    if(base.cz < 0.55 || base.cz > far) continue;
+    if(base.cz > far) continue;
+    {
+      const L = t.h * SHLEN, tx = t.x + SHDX*L, tz = t.z + SHDZ*L;
+      const e = projRaw(tx, 0, tz), m = t.cr + 4;
+      const out = sd => sd*base.cx > Math.max(base.cz, 0)*tanS + m && sd*e.cx > Math.max(e.cz, 0)*tanS + m;
+      if(Math.max(base.cz, e.cz) > 0.6 && !out(1) && !out(-1)){ t.scz = Math.max(base.cz, 0); casters.push(t); }
+    }
+    if(base.cz < 0.55) continue;
 
     /* The trunk is vertical in the world; the pitched camera is what tips it.
        Its top sits at a smaller *rotated* depth than its base, so guard that
@@ -589,7 +620,11 @@ function gatherVisible(){
     const q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + hEff });
 
     const halfW = Math.max(p.k, q.k) * t.cr * 1.5 + 8;
-    if(Math.min(p.sx,q.sx) < -halfW - 140 || Math.max(p.sx,q.sx) > W + halfW + 140) continue;
+    /* Gone only when ALL of it is past the edge. This used to ask whether
+       EITHER end was, and a tree close beside you leans hard out of frame: its
+       tip crossed the line while the rest still filled a quarter of the
+       picture, and the whole tree blinked out. Worst on an upright phone. */
+    if(Math.max(p.sx,q.sx) < -halfW - 140 || Math.min(p.sx,q.sx) > W + halfW + 140) continue;
 
     /* Terrain occlusion. The ground is painted as one silhouette fill, so a
        tree drawn full-length gets pasted ON TOP of any nearer crest that
@@ -682,7 +717,7 @@ function gatherLips(){
     if(f.drop) for(const k of lipRocks(f)){
       const x = f.x + k.dx, z = f.z + lipOff(f, k.dx) + k.u;
       const base = projRaw(x, surfY(x, z), z);
-      if(base.cz < 0.7 + k.rr*0.8 || base.cz > LIP_D) continue;   // under your board now, or too far to matter
+      if(base.cz < 0.6 || base.cz > LIP_D) continue;   // under your board now, or too far to matter
       const h = k.rr * 0.9;
       const p = screenOf(base), q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + h });
       // behind a nearer roll of the hill: gone if all of it is, cut off at the crest if only its foot is
@@ -1139,12 +1174,33 @@ function drawLip(L){
 
   // the rock: the same boulders as anywhere else on the hill, kept dark and plain
   for(const t of L.rocks){
+    const a = ghost(t);                                // dead ahead at the last moment: it thins out, like a tree
+    if(a < 0.02) continue;
+    if(a < 1){ drawFaded(t, a); continue; }
     if(t.clipY === undefined){ drawTree(t); continue; }
     ctx.save(); ctx.beginPath(); ctx.rect(-340, -340, W + 680, t.clipY + 340); ctx.clip(); drawTree(t); ctx.restore();
   }
 }
 
 let ghostCV = null, fading = false;
+function drawFaded(t, a){
+  /* Fading: paint it whole on a spare canvas and lay that down at the
+     reduced strength. Fading the tree's own fills instead shows every
+     overlap between its tiers, and it turns into an x-ray of itself. */
+  if(!ghostCV) ghostCV = document.createElement('canvas');
+  if(ghostCV.width !== CV.width || ghostCV.height !== CV.height){ ghostCV.width = CV.width; ghostCV.height = CV.height; }
+  const main = ctx, g = ghostCV.getContext('2d');
+  g.setTransform(1,0,0,1,0,0); g.clearRect(0, 0, ghostCV.width, ghostCV.height);
+  g.setTransform(main.getTransform());
+  ctx = g;
+  fading = true;                          // a tree thinning out of your way does not need drawing sharp
+  try{ drawTree(t); } finally { ctx = main; fading = false; }
+  main.save();
+  main.setTransform(1,0,0,1,0,0);
+  main.globalAlpha = a;
+  main.drawImage(ghostCV, 0, 0);          // (never crest-clipped: only trees within ~6m fade)
+  main.restore();
+}
 function ghost(t){
   // What would cross the lens: a trunk or boulder's own width, but the whole
   // of a buried sapling — that is a metre-wide mound of snow at head height,
@@ -1152,7 +1208,7 @@ function ghost(t){
   const half = t.soft ? t.cr + 1.6 : t.tr + 0.48;
   const lat = (Math.abs(t.p.cx) - half) / 0.8;              // > 0: it will miss you
   if(lat >= 1) return 1;
-  return Math.max(clamp(lat, 0, 1), clamp((t.p.cz - 1.4) / 5, 0, 1));
+  return Math.max(clamp(lat, 0, 1), clamp((t.p.cz - 1.4) / (t.seed !== undefined ? 2.2 : 5), 0, 1));      // edge stones stay solid until you are nearly on them
 }
 
 function render(){
@@ -1171,22 +1227,7 @@ function render(){
     const a = ghost(t);
     if(a < 0.02) continue;
     if(a < 1){
-      /* Fading: paint it whole on a spare canvas and lay that down at the
-         reduced strength. Fading the tree's own fills instead shows every
-         overlap between its tiers, and it turns into an x-ray of itself. */
-      if(!ghostCV) ghostCV = document.createElement('canvas');
-      if(ghostCV.width !== CV.width || ghostCV.height !== CV.height){ ghostCV.width = CV.width; ghostCV.height = CV.height; }
-      const main = ctx, g = ghostCV.getContext('2d');
-      g.setTransform(1,0,0,1,0,0); g.clearRect(0, 0, ghostCV.width, ghostCV.height);
-      g.setTransform(main.getTransform());
-      ctx = g;
-      fading = true;                          // a tree thinning out of your way does not need drawing sharp
-      try{ drawTree(t); } finally { ctx = main; fading = false; }
-      main.save();
-      main.setTransform(1,0,0,1,0,0);
-      main.globalAlpha = a;
-      main.drawImage(ghostCV, 0, 0);          // (never crest-clipped: only trees within ~6m fade)
-      main.restore();
+      drawFaded(t, a);
       continue;
     }
     if(t.clipY !== undefined){       // base hidden behind a nearer crest
@@ -1516,7 +1557,7 @@ const SH_BANDS = [[0, 50, .34, 18, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .1
 function drawShadows(){
   for(const [d0, d1, a, NS, grow] of SH_BANDS){
     const list = [];
-    for(const t of visible) if(t.p.cz >= d0 && t.p.cz < d1) list.push(shadowSamples(t, (t.rock || t.soft) ? 7 : NS));
+    for(const t of casters) if(t.scz >= d0 && t.scz < d1) list.push(shadowSamples(t, (t.rock || t.soft) ? 7 : NS));
     if(!list.length) continue;
     ctx.fillStyle = `rgba(70,104,170,${a * 1.08})`;
     ctx.beginPath();
@@ -2416,6 +2457,7 @@ function cardHTML(){
       <button class="chip" id="deckBtn"><span class="sw" style="background:linear-gradient(135deg,${deckOf().sw.join(',')})"></span>${deckOf().name}</button>
       <button class="chip" id="pitchBtn">${pitchOf().name}</button>
       <button class="chip" id="sndBtn">Sound ${sound ? 'on' : 'off'}</button>
+      ${FS_OK ? `<button class="chip" id="fullBtn">Full screen ${full ? 'on' : 'off'}</button>` : ''}
       ${started ? '<button class="chip" id="newBtn">New field</button>' : ''}
       <a class="chip" href="../">Sandbox</a>
     </div>`;
@@ -2423,7 +2465,9 @@ function cardHTML(){
 function showCard(){
   ovCard.innerHTML = cardHTML();
   ov.classList.remove('hide'); pauseBtn.classList.add('hide'); CV.classList.remove('riding');
-  document.getElementById('goBtn').addEventListener('click', begin);
+  document.getElementById('goBtn').addEventListener('click', () => { if(full) goFull(true); begin(); });
+  const fb = document.getElementById('fullBtn');
+  if(fb) fb.addEventListener('click', () => { full = !full; savePrefs(); goFull(full); showCard(); });
   document.getElementById('rideBtn').addEventListener('click', () => { ride = ride === 'board' ? 'skis' : 'board'; savePrefs(); showCard(); });
   document.getElementById('sndBtn').addEventListener('click', () => { sound = !sound; savePrefs(); showCard(); });
   document.getElementById('deckBtn').addEventListener('click', () => {
@@ -2471,6 +2515,7 @@ function frame(now){
 resize();
 addEventListener('resize', resize);
 addEventListener('orientationchange', () => setTimeout(resize, 250));
+for(const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { resize(); setTimeout(resize, 300); });
 newRun();
 showCard();
 requestAnimationFrame(frame);
