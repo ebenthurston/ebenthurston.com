@@ -113,7 +113,7 @@ let stance = 'regular';                    // regular (left foot forward) | goof
 let deck = 'midnight';                     // which graphic is on the board (see DECKS)
 let pitch = 'steep';                       // mellow | steep | steepest — how much hill (see PITCHES)
 let S = null, cam = null;
-let sound = true, started = false, hintT = 0;
+let sound = true, music = true, started = false, hintT = 0;      // sound: the snow's own noises
 /* Take over the whole screen while riding. On by default where the browser's
    own bars eat a real share of it — a phone or tablet — and off on a desk.
    An iPhone's browser does not offer this to a page at all; there the way to
@@ -153,9 +153,10 @@ try{
   if(typeof p.deck === 'string') deck = p.deck;
   if(typeof p.pitch === 'string') pitch = p.pitch;
   if(p.sound === false) sound = false;
+  if(p.music === false) music = false;
   if(typeof p.full === 'boolean') full = p.full;
 }catch(e){}
-function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound, full })); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound, music, full })); }catch(e){} }
 
 function resize(){
   const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
@@ -181,9 +182,9 @@ function resize(){
 }
 
 /* ══ audio ════════════════════════════════════════════════════════════════
-   A placeholder until the real soundtrack: air moving past and an edge in
-   snow, both following the riding, plus a soft whoosh as something goes by. All
-   synthesised. */
+   Two layers, each with its own switch, all synthesised. The snow: air moving
+   past and an edge in powder, both following the riding, plus a soft whoosh as
+   something goes by. And the music (below), which follows almost nothing. */
 let AC = null, bed = null;
 function ac(){ if(!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); return AC; }
 function noiseBuf(a, dur, decay){
@@ -241,6 +242,121 @@ function bedStop(){
   if(!bed) return;
   try{ const t = bed.a.currentTime;
     bed.wind.g.gain.setTargetAtTime(0,t,.3); bed.carve.g.gain.setTargetAtTime(0,t,.3);
+  }catch(e){}
+}
+
+/* ══ music ════════════════════════════════════════════════════════════════
+   Made as it plays, so it never loops and there is nothing to download.
+     the pad   — open, unhurried chords, each taking six seconds to arrive and
+                 longer to leave, so one is always dissolving into the next.
+                 They wander; there is no tune and nothing resolves hard.
+     the tone  — one steady A under all of them, as two pure notes 6 Hz apart,
+                 one to each ear. On headphones the difference is felt as a
+                 slow flutter (a binaural beat); on a speaker, a faint shimmer.
+     the breath — the whole pad rises and falls five and a half times a minute.
+     the bells — now and then, a single soft high note, left to ring.
+   Tuned to A = 432. The ride colours it only slightly: more speed and more
+   air let a little more light into the pad. Nothing keeps time with you. */
+const semi = n => 432 * Math.pow(2, n / 12);         // semitones from the A above middle C
+const CHORDS = [                                      // all share the A, or lean on it kindly
+  [-19, -12, -5, -3],                                 // D, open, with its ninth
+  [-22, -15, -7, 0],                                  // B minor seventh
+  [-26, -14, -7, -3],                                 // G major seventh
+  [-24, -17, -7, -5],                                 // A, suspended
+  [-17, -10, -7, -2] ];                               // E minor seventh
+const BELLS = [5, 7, 9, 12, 14, 17];                  // D E F# A B D, above the pad
+let mus = null;
+function mkMusic(a, dest){
+  const G = v => { const g = a.createGain(); g.gain.value = v; return g; };
+  const M = { a, next: 0, bell: 0, last: 0, n: 0, out: G(0), pad: G(1), bells: G(1) };
+  const lim = a.createDynamicsCompressor();
+  lim.threshold.value = -14; lim.ratio.value = 4; lim.attack.value = .02; lim.release.value = .4;
+  M.lp = a.createBiquadFilter(); M.lp.type = 'lowpass'; M.lp.frequency.value = 900; M.lp.Q.value = 0.3;
+  // a large soft room: five seconds of decaying noise, darker than it is bright
+  const n = Math.floor(a.sampleRate * 5), ir = a.createBuffer(2, n, a.sampleRate);
+  for(let c=0;c<2;c++){
+    const d = ir.getChannelData(c); let y = 0;
+    for(let i=0;i<n;i++){ const u = i/n; y += ((Math.random()*2-1) - y) * (0.42 - 0.34*u); d[i] = y * Math.pow(1-u, 2.6) * Math.min(1, i/900); }
+  }
+  const rev = a.createConvolver(); rev.buffer = ir;
+  const wet = G(0.85), dry = G(0.62);
+  M.pad.connect(M.lp); M.lp.connect(dry); M.lp.connect(rev);
+  M.bells.connect(rev); const bd = G(0.30); M.bells.connect(bd); bd.connect(M.out);
+  rev.connect(wet); wet.connect(M.out); dry.connect(M.out); M.out.connect(lim); lim.connect(dest);
+  // the breath
+  const br = a.createOscillator(), bg = G(0.20); br.frequency.value = 5.5/60; br.connect(bg); bg.connect(M.pad.gain); br.start();
+  // the tone: 6 Hz apart, one to each ear, at two octaves — the low pair for headphones, the high for a phone's speaker
+  for(const [f, v] of [[108, .050], [216, .022]]) for(const sd of [-1, 1]){
+    const o = a.createOscillator(), g = G(v); o.frequency.value = f + sd*3;
+    o.connect(g);
+    if(a.createStereoPanner){ const p = a.createStereoPanner(); p.pan.value = sd; g.connect(p); p.connect(M.out); } else g.connect(M.out);
+    o.start();
+  }
+  return M;
+}
+function musicPlan(M, until){                         // write the score a little ahead of the clock
+  const a = M.a;
+  while(M.next < until){
+    let k;
+    if(M.n === 0 || (M.n % 4 === 0 && M.last !== 0)) k = 0;                  // home every so often
+    else do k = Math.floor(Math.random() * CHORDS.length); while(k === M.last);
+    M.last = k; M.n++;
+    const t = M.next, hold = 13 + 6*Math.random(), up = 6, down = 9, end = t + hold + down;
+    CHORDS[k].forEach((nn, v) => {
+      const f = semi(nn), st = t + v * (0.5 + 0.9*Math.random());            // the notes do not all arrive together
+      const g = a.createGain();
+      g.gain.setValueAtTime(0, st);
+      g.gain.linearRampToValueAtTime([.060, .056, .048, .040][v], st + up);
+      g.gain.setValueAtTime([.060, .056, .048, .040][v], t + hold);
+      g.gain.linearRampToValueAtTime(0, end);
+      for(const sd of [-1, 1]){
+        const o = a.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = sd * (2.5 + 2*Math.random());
+        if(a.createStereoPanner){ const p = a.createStereoPanner(); p.pan.value = sd * 0.55; o.connect(p); p.connect(g); } else o.connect(g);
+        o.start(st); o.stop(end + .1);
+      }
+      const h = a.createOscillator(), hg = a.createGain(); h.frequency.value = f*2; hg.gain.value = 0.22;   // a breath of the octave above
+      h.connect(hg); hg.connect(g); h.start(st); h.stop(end + .1);
+      g.connect(M.pad);
+    });
+    M.next = t + hold;
+  }
+  while(M.bell < until){
+    if(M.bell > 0){
+      const t = M.bell, f = semi(BELLS[Math.floor(Math.random() * BELLS.length)]), v = .016 + .016*Math.random();
+      for(const [m, amp, d] of [[1, 1, 4.5], [2.01, .28, 2.2], [3.98, .07, .9]]){
+        const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f*m;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v*amp, t + .03); g.gain.exponentialRampToValueAtTime(.00002, t + d);
+        o.connect(g); g.connect(M.bells); o.start(t); o.stop(t + d + .05);
+      }
+    }
+    M.bell = Math.max(M.bell, M.start || 0) + 5 + 9*Math.random();
+  }
+}
+const MUS_LV = 1;
+function musicLevel(sec){                             // full while riding, held back behind the menu
+  if(mus) try{ mus.out.gain.setTargetAtTime(music ? (mode === 'ride' ? MUS_LV : MUS_LV*0.4) : 0, mus.a.currentTime, sec); }catch(e){}
+}
+function startMusic(){
+  if(!music) return;
+  try{
+    const a = ac();
+    if(!mus){ mus = mkMusic(a, a.destination); mus.start = mus.next = a.currentTime + .1; }
+    musicLevel(1.6);
+  }catch(e){ mus = null; }
+}
+function musicTick(){                                 // a few times a second, from the loop
+  if(!mus) return;
+  try{
+    const t = mus.a.currentTime;
+    if(t < (mus.due || 0)) return;
+    mus.due = t + .25;
+    if(music){
+      if(mus.next < t) mus.next = t + .05;            // switched off for a while: pick up from now
+      if(mus.bell && mus.bell < t) mus.bell = t + 2;
+      musicPlan(mus, t + 2);
+    }
+    const v = mode === 'ride' ? clamp(S.v / 18, 0, 1.3) : 0.3;
+    mus.lp.frequency.setTargetAtTime(650 + 650*v + 900*S.ext, t, 1.2);
   }catch(e){}
 }
 
@@ -561,7 +677,11 @@ addEventListener('keyup', e => {
   else if(k === 'ArrowRight' || k === 'd' || k === 'D') ctl.kr = false;
 });
 // Put the phone down, switch tabs, take a call: the field waits for you.
-document.addEventListener('visibilitychange', () => { if(document.hidden && mode === 'ride') pause(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden && mode === 'ride') pause();
+  // and goes quiet: no music from a phone in a pocket
+  try{ if(AC) document.hidden ? AC.suspend() : AC.resume(); }catch(e){}
+});
 addEventListener('blur', () => { ctl.kl = ctl.kr = false; ctl.touches.clear(); });
 document.getElementById('pauseBtn').addEventListener('click', () => pause());
 
@@ -932,15 +1052,16 @@ function updateCamera(dt){
   cam.roll = clamp(-S.turn*0.26, -.15, .15);            // lean into the turn
 }
 
-let VMAX     = 12;      // m/s across the map on the mean pitch, pointed straight down it
+let VMAX     = 12;      // m/s where the air finally holds you, pointed straight down the mean pitch
 /* How much hill. Not levels to clear — the same field, the same trees, the
    same jumps and drops, tipped further over. A steeper hill fills more of the
-   frame with snow, drops away faster under every air, and runs a little
-   quicker; nothing else about it is harder. */
+   frame with snow, drops away faster under every air, and runs away with you
+   if you let it: on the mellow hill you can point it straight and drift, on
+   the others turning is how you slow down. */
 const PITCHES = [
-  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 12.0 },
-  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 13.4 },
-  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 14.8 } ];
+  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 12.5 },
+  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 22 },
+  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 28 } ];
 function pitchOf(){ return PITCHES.find(q => q.id === pitch) || PITCHES[1]; }
 function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; }
 applyPitch();
@@ -988,14 +1109,22 @@ function update(dt){
     S.yaw -= S.yaw * (1 - Math.exp(-dt * 0.28));
   }
 
-  /* ── 3. speed: the pitch under you, eased off by the turn ────────────────
-     No acceleration over time and nothing to outrun — it gathers a little over
-     a roll and gives it back on the bench below. */
+  /* ── 3. speed: gravity, and what you do about it ─────────────────────────
+     The hill pulls for as long as you point down it, and only the air pushes
+     back — so on a steep one you go faster, and faster. What slows you is
+     turning: swinging across the fall line takes the hill out from under you,
+     and an edge set in the snow scrubs speed for as long as it is held. A
+     held turn settles to a cruise, linked turns to a bit more, and letting go
+     hands you back to the hill. (It used to steer every hill toward its own
+     fixed speed, which meant that after anything slowed you, you waited.) */
   if(!S.air){
-    const steep = Math.sin(Math.atan(surfTan(S.x, S.z))) / Math.sin(SLOPE);
-    const target = VMAX * (0.45 + 0.55 * Math.cos(S.yaw)) * clamp(steep, 0.62, 1.32);
-    S.v += ((target - S.v) * 0.50 - Math.abs(S.turn) * S.v * 0.26) * dt;
-    S.v = clamp(S.v, 2.2, VMAX * 1.4);
+    const pull = sl => 9.81 * sl / (1 + sl*sl) - 0.75;             // along the map, less the drag of the snow itself
+    const sl = -(surfDz(S.x, S.z)*Math.cos(S.yaw) + surfDx(S.x, S.z)*Math.sin(S.yaw));
+    const sy = Math.sin(S.yaw), air = pull(TANS) / (VMAX*VMAX);
+    const edge = 0.24*sy*sy + 0.20*Math.abs(S.turn);
+    let acc = pull(sl) - air*S.v*S.v - edge*S.v;
+    if(S.v < 6) acc = Math.max(acc, (6 - S.v) * 0.9);              // never left standing
+    S.v = clamp(S.v + acc*dt, 2.2, VMAX * 1.25);
   }
 
   const px = S.x, pz = S.z;
@@ -1012,7 +1141,11 @@ function update(dt){
   const yg = surfY(S.x, S.z);
   if(!S.air){
     const yff = S.y + S.vy*dt - 0.5*GRAV*dt*dt;
-    if(dt > 0 && yff > yg + 0.03){
+    /* …but only at an edge. At a real downhill speed every roll in the field
+       would throw you a hand's width off the snow, again and again, and that
+       is chatter, not flight: over a roll the knees simply let it go by. */
+    const lf = yff > yg + 0.03 ? featNear(S.x, S.z) : null;
+    if(dt > 0 && lf && Math.abs(featU(lf, S.x, S.z)) < 3){
       S.air = true; S.airT = 0; S.airH = 0;
       S.vy += POP; S.y += S.vy*dt;
       puff(-1, 7); puff(1, 7);                       // snow comes off the lip with you
@@ -1087,7 +1220,7 @@ function puff(side, n){
 function updateFx(dt){
   // snow coming off the edge: the harder the turn, the bigger the plume
   if(mode === 'ride' && !S.air){
-    const rate = Math.abs(S.turn) * S.v * 5.0 + S.v * 0.8;
+    const rate = Math.min(90, Math.abs(S.turn) * S.v * 5.0 + S.v * 0.8);
     S.sprayAcc = (S.sprayAcc || 0) + rate * dt;
     while(S.sprayAcc > 1){
       S.sprayAcc -= 1;
@@ -2471,7 +2604,8 @@ function cardHTML(){
       ${ride === 'board' ? `<button class="chip" id="stanceBtn">${stance === 'goofy' ? 'Goofy' : 'Regular'}</button>` : ''}
       <button class="chip" id="deckBtn"><span class="sw" style="background:linear-gradient(135deg,${deckOf().sw.join(',')})"></span>${deckOf().name}</button>
       <button class="chip" id="pitchBtn">${pitchOf().name}</button>
-      <button class="chip" id="sndBtn">Sound ${sound ? 'on' : 'off'}</button>
+      <button class="chip" id="musBtn">Music ${music ? 'on' : 'off'}</button>
+      <button class="chip" id="sndBtn">Snow sounds ${sound ? 'on' : 'off'}</button>
       ${FS_OK ? `<button class="chip" id="fullBtn">Full screen ${full ? 'on' : 'off'}</button>` : ''}
       ${install ? '<button class="chip" id="instBtn">Add to home screen</button>' : ''}
       ${started ? '<button class="chip" id="newBtn">New field</button>' : ''}
@@ -2487,6 +2621,9 @@ function showCard(){
   const fb = document.getElementById('fullBtn');
   if(fb) fb.addEventListener('click', () => { full = !full; savePrefs(); goFull(full); showCard(); });
   document.getElementById('rideBtn').addEventListener('click', () => { ride = ride === 'board' ? 'skis' : 'board'; savePrefs(); showCard(); });
+  document.getElementById('musBtn').addEventListener('click', () => {
+    music = !music; savePrefs(); if(started) startMusic(); musicLevel(.5); showCard();
+  });
   document.getElementById('sndBtn').addEventListener('click', () => { sound = !sound; savePrefs(); showCard(); });
   document.getElementById('deckBtn').addEventListener('click', () => {
     deck = DECKS[(DECKS.indexOf(deckOf()) + 1) % DECKS.length].id; savePrefs(); showCard();
@@ -2505,7 +2642,7 @@ let wake = null;
 function begin(){
   if(mode === 'ride') return;
   started = true; mode = 'ride';
-  startBed();
+  startBed(); startMusic();
   ov.classList.add('hide'); pauseBtn.classList.remove('hide'); CV.classList.add('riding');
   // keep the screen on while you ride; long glides are the point
   try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(w => wake = w).catch(() => {}); }catch(e){}
@@ -2513,7 +2650,7 @@ function begin(){
 function pause(){
   if(mode !== 'ride') return;
   mode = 'menu';
-  bedStop(); ctl.touches.clear(); ctl.kl = ctl.kr = false;
+  bedStop(); musicLevel(.6); ctl.touches.clear(); ctl.kl = ctl.kr = false;
   try{ if(wake){ wake.release(); wake = null; } }catch(e){}
   showCard();
 }
@@ -2526,7 +2663,8 @@ function frame(now){
   const dt = clamp((now - last) / 1000, 0, 1/20);
   last = now;
   update(dt);
-  if(mode === 'ride') bedSet(clamp(S.v / 14, 0, 1.2) * (1 + 0.25*S.ext), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1));
+  if(mode === 'ride') bedSet(clamp(S.v / 14, 0, 1.7) * (1 + 0.25*S.ext), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1.3));
+  musicTick();
   render();
   requestAnimationFrame(frame);
 }
