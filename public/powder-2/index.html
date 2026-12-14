@@ -864,7 +864,26 @@ function gatherVisible(){
        Now a tree is one rigid upright shape, sized by where its foot is and
        nothing else: it grows as you approach and slides straight past.
        (Boulders keep the true projection; they are too low for it to show.) */
-    if(!t.rock) q = { ...p, sy: p.sy - p.k * t.h * TREE_UP };
+    /* …but upright is also what made every hill look the same. A tree grows
+       straight up whatever the hill does, so seen from a rider tipped down
+       the slope it stands leaning back toward them, and the steeper the hill
+       the more: on screen, trees fan outward from the middle of the frame.
+       It is THE cue that a pitch is steep — the view itself tips with the
+       hill, so the snow looks the same at any angle. So the lean is back, as
+       a rule and not as perspective: still one rigid straight tree, no
+       fatter at the top, tilted by an amount set only by the hill and by how
+       far left or right of centre its foot is (TREE_LEAN out toward the edge
+       of the frame, nothing in the middle). It does not bend, swell or swing.
+       And the tilt is all taken up by four-fifths of the way out, easing to
+       its full amount and then holding: a tree is at its biggest and fastest
+       in the last moment before it leaves the frame, and that is when it must
+       be doing nothing but sliding past. (Run straight to the edge, a tree
+       close beside you was still turning four degrees a frame as it went.) */
+    if(!t.rock){
+      const u = clamp((p.sx - W/2) / (W/2) / 0.8, -1, 1);
+      const ang = TREE_LEAN * u * (1.5 - 0.5*u*u), hh = p.k * t.h * TREE_UP;
+      q = { ...p, sx: p.sx + Math.sin(ang) * hh, sy: p.sy - Math.cos(ang) * hh };
+    }
 
     const halfW = Math.max(p.k, q.k) * t.cr * 1.5 + 8;
     /* Gone only when ALL of it is past the edge. This used to ask whether
@@ -1367,7 +1386,8 @@ const PITCHES = [
   { id: 'steep',    name: 'Steep hill',    deg: 26, v: 22 },
   { id: 'steepest', name: 'Steepest hill', deg: 32, v: 28 } ];
 function pitchOf(){ return PITCHES.find(q => q.id === pitch) || PITCHES[1]; }
-function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; }
+let TREE_LEAN = 0;                                  // how far a tree at the edge of the frame leans outward (radians): 5°, 12.5°, 20° by hill
+function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; TREE_LEAN = (5 + (q.deg - 20) * 1.25) * Math.PI / 180; }
 applyPitch();
 const THUMB_A = 0.30;   // how far a held thumb turns your head (rad)
 const GRAV   = 9.0;     // what decides whether the snow has fallen away from you
@@ -2351,6 +2371,7 @@ function drawDrift(){
   }
 }
 
+const VALLEY_K = 11;
 function drawRidges(){
   // Peaks live at infinity, so they only pan with yaw: walk screen x, invert to
   // a world azimuth, and read the skyline off a noise field of that azimuth.
@@ -2363,11 +2384,24 @@ function drawRidges(){
        their hazy feet showing: the valley you are dropping into is deeper.
        (Without this every pitch framed exactly the same picture — the camera
        tips with the hill, and the hill's edge stays put on the screen.) */
-    const lift = (SLOPE * 180 / Math.PI - 20) * 4.2;
-    const amp  = [104, 64, 34][layer], base = [30, 12, 3][layer] + lift, fr = [2.6, 4.7, 8.3][layer];
+    /* (It was 25 px a hill, and nobody could tell the hills apart. The true
+       figure — how far the level horizon climbs as the view tips down a
+       steeper slope — is more than twice that, and the real thing is what a
+       steep run looks like: little sky, and the far side of the valley
+       standing up the frame.) */
+    /* …as far as the frame has room for: on a wide, short screen there is
+       not much above the snow, and lifted the whole way the ranges left by
+       the top altogether — a flat blue wall and no skyline. So they go up
+       until the high peaks are leaving the frame and the passes between them
+       still show sky. */
+    const lift = Math.min((SLOPE * 180 / Math.PI - 20) * VALLEY_K, Math.max(50, 0.34 * H - 105));
+    const amp  = [104, 64, 34][layer], base0 = [30, 12, 3][layer], base = base0 + lift, fr = [2.6, 4.7, 8.3][layer];
     const top  = [[150,174,214],[128,156,203],[112,142,192]][layer];
     const g = ctx.createLinearGradient(0, cam.skyMed - base - amp, 0, cam.skyMed + 8);
-    g.addColorStop(0, rgb(top)); g.addColorStop(1, rgb(mix3(top, [226,230,238], [.85,.72,.58][layer])));
+    // a range fades into haze at its foot over its own height; what the lift adds below that is the valley, and it is all haze
+    const hz = [.85,.72,.58][layer];
+    g.addColorStop(0, rgb(top)); g.addColorStop((amp + base0 + 8) / (amp + base + 8), rgb(mix3(top, [226,230,238], hz)));
+    g.addColorStop(1, rgb(mix3(top, [226,230,238], Math.min(.93, hz + .12 * clamp(lift / 80, 0, 1)))));
     ctx.fillStyle = g;
     ctx.beginPath();
     // Fill all the way down: a polygon ending at a fixed height paints a hard
