@@ -980,6 +980,50 @@ function lipBack(f){
   }
   return f.back = rows;
 }
+/* Little piles of small stones, spilling out from the big ones along the brink.
+   A long straight rim of white reads as a line drawn across the hill; broken
+   by rubble it reads as what it is, snow lying between rocks. They spill
+   furthest where there is room and never close a gap: at least 2.4 m of clean
+   snow is left between any two piles to ride off through. Each is a few plain
+   dark facets — markers, like the stones, and as harmless. */
+function lipPebbles(f){
+  if(f.pebs) return f.pebs;
+  const R = dice(f.key * 53 + 11), out = [], st = lipRocks(f), n = st.length - 2;
+  const groups = [];                                   // the stones as they stand: clusters, left to right
+  for(let i=0;i<n;i++){
+    const k = st[i], g = groups[groups.length - 1];
+    if(g && k.dx - k.rr*0.72 - g.x1 < 0.9){ g.x1 = k.dx + k.rr*0.72; g.rr = Math.max(g.rr, k.rr); }
+    else groups.push({ x0: k.dx - k.rr*0.72, x1: k.dx + k.rr*0.72, rr: k.rr });
+  }
+  const sL = st[n], sR = st[n+1];                      // the two shoulder boulders
+  const all = [{ x0: sL.dx - sL.rr*0.8, x1: sL.dx + sL.rr*0.8, rr: sL.rr, big: 1 }, ...groups, { x0: sR.dx - sR.rr*0.8, x1: sR.dx + sR.rr*0.8, rr: sR.rr, big: 1 }];
+  const peb = (x, near, scale) => {
+    const rr = (0.11 + 0.21*R()*R()) * scale * (1.25 - 0.55*near), pts = [];
+    const m = 5 + Math.floor(R()*3), a0 = R()*6.28;
+    for(let q=0;q<m;q++){ const a = a0 + q/m*6.2832; pts.push([Math.cos(a) * (0.72 + 0.38*R()), Math.sin(a) * (0.72 + 0.38*R())]); }
+    // most sit right on the brink, where the line is; a few have rolled a step back onto the shelf
+    out.push({ dx: x, u: -(rr*0.9 + 0.04 + (R() < 0.3 ? 0.5 + 1.1*R() : 0.34*R())), rr, pts, lit: R(), snow: R() < 0.35 });
+  };
+  for(let g=0;g<all.length;g++){
+    const G = all[g], L = all[g-1], N = all[g+1];
+    for(const side of [-1, 1]){
+      const nb = side < 0 ? L : N;
+      const room = nb ? Math.abs((side < 0 ? G.x0 - nb.x1 : nb.x0 - G.x1)) : (G.big ? 2.6 : 0);
+      const spill = clamp((room - 2.4) / 2, 0, G.big ? 2.0 : 1.5);
+      if(spill < 0.25) continue;
+      const cnt = Math.round((4 + 5*R()) * (0.5 + spill / 1.5) * (G.big ? 1.3 : 1));
+      for(let q=0;q<cnt;q++){
+        const near = Math.pow(R(), 1.6);                // crowded against the big stone, thinning away from it
+        peb((side < 0 ? G.x0 : G.x1) + side * (0.08 + near * spill), near, G.big ? 1.25 : 1);
+      }
+    }
+    if(!G.big && R() < 0.7){                             // and one or two in at its feet
+      const cnt = 1 + Math.floor(R()*2);
+      for(let q=0;q<cnt;q++) peb(lerp(G.x0, G.x1, R()), 0.6, 0.9), out[out.length - 1].u = -(G.rr*2.0 + 0.25 + 0.5*R());
+    }
+  }
+  return f.pebs = out;
+}
 /* The snow that hides it: the top of the shelf, from the lip back up the hill
    as far as the shelf goes, as a coarse sheet of points. (See drawLipBack.) */
 const SHELF_U = [0, -1.5, -4, -8, -14, -24, -38, -56], SHELF_N = 30;
@@ -1037,6 +1081,23 @@ function gatherLips(){
       rocks.push({ key: 'r', seed: k.seed, dark: true, rock: true, x, z, h, cr: k.rr, tr: k.rr*0.68, tint: k.tint,
                    p, q, clipY, R, near: clamp((vz - 0.5) / 0.6, 0, 1) });
     }
+    let pebs = null;
+    if(f.drop && c.cz < 110){
+      pebs = [];
+      for(const k of lipPebbles(f)){
+        const x = f.x + k.dx, z = f.z + lipOff(f, k.dx) + k.u;
+        const base = projRaw(x, surfY(x, z), z);
+        const vz = -base.cy*cam.sp + base.cz*cam.cp;
+        if(vz < 0.5 || base.cz > 110) continue;
+        const p = screenOf(base), R = p.k * k.rr;
+        if(p.sx - R*2 > W + 40 || p.sx + R*2 < -40 || p.sy - R*2 > H + 60) continue;
+        const oy = occY(p.sx, p.cz);
+        let clipY;
+        if(oy < 1e8 && p.sy > oy + 1.5){ if(p.sy - R*1.5 > oy) continue; clipY = oy + 1; }   // behind a nearer roll: cut at the crest, or gone
+        pebs.push({ k, p, R, clipY, a: clamp((vz - 0.5) / 0.6, 0, 1) * clamp((110 - base.cz) / 30, 0, 1) });
+      }
+      if(!pebs.length) pebs = null;
+    }
     /* (The stones used to wait for the edge: until some of the rim itself was
        in view none were drawn, however far they stood up over the roll in
        front — and then all of them arrived in the one frame.) */
@@ -1050,9 +1111,9 @@ function gatherLips(){
         back.isles = f.isles.map(o => o.pts.map(q => projRaw(q[0], q[1], q[2])));
       }
     }
-    if(!seen && !rocks.length && !back) continue;
+    if(!seen && !rocks.length && !back && !pebs) continue;
     rocks.sort((a, b) => b.p.cz - a.p.cz);
-    lips.push({ f, cz: c.cz, pts, rocks, back, shelf });
+    lips.push({ f, cz: c.cz, pts, rocks, back, shelf, pebs });
   }
   lips.sort((a,b) => b.cz - a.cz);
 }
@@ -1671,6 +1732,33 @@ function drawLip(L){
     if(t.clipY === undefined){ drawTree(t); continue; }
     ctx.save(); ctx.beginPath(); ctx.rect(-340, -340, W + 680, t.clipY + 340); ctx.clip(); drawTree(t); ctx.restore();
   }
+  if(L.pebs) drawPebbles(L);
+}
+function drawPebbles(L){
+  const fogT = clamp(Math.pow(Math.max(L.cz, 0) / S.drawDist, 1.45), 0, .94);
+  const body = fogMix([42, 43, 52], fogT), lit = fogMix([74, 73, 82], fogT), cap = fogMix([246, 251, 255], fogT * .6);
+  for(const b of L.pebs){
+    if(b.a < 0.03) continue;
+    const { k, p, R } = b, cx = p.sx, cy = p.sy - R*0.42;          // sunk a little into the snow, not balanced on it
+    ctx.globalAlpha = b.a;
+    if(b.clipY !== undefined){ ctx.save(); ctx.beginPath(); ctx.rect(-340, -340, W + 680, b.clipY + 340); ctx.clip(); }
+    if(R < 1.6){                                                    // far off: a dark fleck
+      ctx.fillStyle = body; ctx.fillRect(cx - R, cy - R*0.6, R*2, R*1.3);
+    } else {
+      ctx.fillStyle = body;
+      ctx.beginPath(); k.pts.forEach(([x, y], i) => i ? ctx.lineTo(cx + x*R, cy + y*R*0.70) : ctx.moveTo(cx + x*R, cy + y*R*0.70)); ctx.closePath(); ctx.fill();
+      if(R > 2.6){                                                  // one plane turned to the light…
+        ctx.fillStyle = lit;
+        ctx.beginPath(); k.pts.forEach(([x, y], i) => { const X = cx + (x*0.62 - 0.16)*R, Y = cy + (y*0.40 - 0.24)*R; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.closePath(); ctx.fill();
+        if(k.snow){                                                 // …and on some, a lick of snow on top
+          ctx.fillStyle = cap;
+          ctx.beginPath(); ctx.ellipse(cx - R*0.06, cy - R*0.50, R*0.50, R*0.17, 0, 0, 6.2832); ctx.fill();
+        }
+      }
+    }
+    if(b.clipY !== undefined) ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 
 let ghostCV = null, fading = false;
