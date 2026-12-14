@@ -438,18 +438,19 @@ function vnoise(x, y, s){                      // smooth value noise, for glades
    field reads as a flat lake with trees on the far shore. */
 let SLOPE = 20 * Math.PI / 180, TANS = Math.tan(SLOPE);     // set by applyPitch()
 const R1A = 4.2, R1K = 0.0419, R2A = 0.95, R2K = 0.1013;
+let ROLL = 1, SHELF = 1, TREE_BASE = 0.07, TREE_LO = 0.40, TREE_TOP = 0.73, CLEAR_D = 58, CLEAR_J = 40;   // by hill: see PITCHES
 const X1A = 2.3, X1KX = 0.030, X1KZ = 0.011;
 const X2A = 0.9, X2KX = 0.081, X2KZ = 0.026;
 function surfY(x, z){                               // world height of the snow
   const f = featNear(x, z);
-  return -z*TANS + R1A*Math.sin(z*R1K) + R2A*Math.sin(z*R2K + 1.7)
+  return -z*TANS + ROLL * (R1A*Math.sin(z*R1K) + R2A*Math.sin(z*R2K + 1.7))
        + X1A*Math.sin(x*X1KX + z*X1KZ + 0.9)
        + X2A*Math.sin(x*X2KX - z*X2KZ + 3.4)
        + (f ? featW(f, x) * featP(f, featU(f, x, z)) : 0);
 }
 function surfDz(x, z){                              // dy/dz — negative going downhill
   const f = featNear(x, z);
-  return -TANS + R1A*R1K*Math.cos(z*R1K) + R2A*R2K*Math.cos(z*R2K + 1.7)
+  return -TANS + ROLL * (R1A*R1K*Math.cos(z*R1K) + R2A*R2K*Math.cos(z*R2K + 1.7))
        + X1A*X1KZ*Math.cos(x*X1KX + z*X1KZ + 0.9)
        - X2A*X2KZ*Math.cos(x*X2KX - z*X2KZ + 3.4)
        + (f ? featW(f, x) * featPd(f, featU(f, x, z)) : 0);
@@ -502,8 +503,8 @@ function featAt(ci, cj){
        Jumps are unchanged: a drift that builds to a lip and nothing after. */
     const hw = drop ? 19 + 2*rnd(ci, cj, 33) : 6 + 3*rnd(ci, cj, 33);
     const e  = drop ? 13 : 3;                         // shoulder width: a mound this tall needs long, easy sides
-    const a  = drop ? 8.4 + 1.2*rnd(ci, cj, 34) : 0.9 + 0.7*rnd(ci, cj, 34);
-    const c  = drop ? 5.5 + 1.5*rnd(ci, cj, 38) : 0;
+    const a  = drop ? (8.4 + 1.2*rnd(ci, cj, 34)) * SHELF : 0.9 + 0.7*rnd(ci, cj, 34);
+    const c  = drop ? Math.min(5.5 + 1.5*rnd(ci, cj, 38), a - 0.4) : 0;     // never taller than the shelf: the foot stays above the hill
     const d  = drop ? c - a : 0;                      // where the face ends, below grade: negative, i.e. still above it
     const Lr = drop ? 56 : 10, Ls = drop ? 18 : 0, La = drop ? 50 : 0;   // La: how far past the lip is kept clear to land in
     const zLo = Lr + (drop ? 6 : 13), zHi = FZ - F_FACE - (drop ? La + 9 : 45);
@@ -567,7 +568,7 @@ function featPd(f, u){
 // Is this spot on something's run-in or landing? Trees and loose rocks keep off those.
 function featKeepsClear(f, x, z){
   const u = z - f.z;
-  return Math.abs(x - f.x) < f.hw + 2.5 && u > -(f.drop ? 16 : f.Lr + 8) && u < F_FACE + (f.drop ? f.La + 8 : 40);
+  return Math.abs(x - f.x) < f.hw + 2.5 && u > -(f.drop ? 16 : f.Lr + 8) && u < F_FACE + (f.drop ? CLEAR_D : CLEAR_J);
 }
 function surfTan(x, z){ return Math.max(0.05, -surfDz(x, z)); }   // fall per metre
 
@@ -576,7 +577,7 @@ function surfTan(x, z){ return Math.max(0.05, -surfDz(x, z)); }   // fall per me
    makes it feel big. */
 const EXCESS = 0.07;
 const DRAW_D = 210;                                 // how far trees are drawn (m)
-const SP = 12;                                      // cell size (m)
+let SP = 12;                                        // cell size (m): one tree at most to a cell. By hill — see PITCHES
 
 function rockAt(i, j, z0){
   const r2 = rnd(i,j,12), r3 = rnd(i,j,13);
@@ -604,8 +605,8 @@ function treeRaw(i, j){
   /* About 22 trees a hectare: stands over two-fifths of the field, open
      meadow over another two-fifths. Twice the first cut, and still easy — a
      rider steering a fifth of the time threads all of it. */
-  const stand = clamp((dens - 0.40) / 0.26, 0, 1);
-  const p = (0.07 + 0.66*stand*stand) * open;
+  const stand = clamp((dens - TREE_LO) / 0.26, 0, 1);
+  const p = (TREE_BASE + (TREE_TOP - TREE_BASE)*stand*stand) * open;
   if(rnd(i,j,1) >= p){
     if(rnd(i,j,11) < 0.022 * open) return rockAt(i, j, z0);
     return null;
@@ -1389,10 +1390,26 @@ let VMAX     = 12;      // m/s over the map where the snow finally holds you, po
    three, so how fast you end up going is worked out, not set (see SNOW_MU).
    `lean`: how far a tree out by the edge of the frame leans, in degrees — the
    cue that tells the hills apart (see gatherVisible). */
+/* The steepest hill is also a different KIND of hill: all pitch, all trees.
+   On the other two the ground rolls — it pitches over and benches out — and
+   the trees stand in stands with open meadow between. Tipped to 32° that
+   read as steeps and flats with nothing on them. So there:
+     roll  — the long rolls are a third the size: it never benches out
+             (26° at its very gentlest, where the others' rolls took it to 19°)
+     shelf — the ledge before a cliff stands 5.5–6 m proud, not 9: it eases
+             the pitch off without levelling it
+     trees — [chance of a tree in open ground, where stands begin, chance
+             of one in the thick of a stand, metres between places a tree
+             can stand]: four times the trees, closer together, and no
+             meadow at all — the thinnest of it is as wooded as the others'
+             stands. You are always steering round something
+     clear — how far past a cliff's edge, and past a jump's, is kept bare to
+             land in (m). Landings there reach 22 m and 17 m at the very
+             most; the others keep the long aprons they have always had */
 const PITCHES = [
-  { id: 'mellow',   name: 'Mellow hill',   deg: 20, lean: 5  },
-  { id: 'steep',    name: 'Steep hill',    deg: 26, lean: 14 },
-  { id: 'steepest', name: 'Steepest hill', deg: 32, lean: 28 } ];
+  { id: 'mellow',   name: 'Mellow hill',   deg: 20, lean: 5,  roll: 1,    shelf: 1,    trees: [0.07, 0.40, 0.73, 12], clear: [58, 40] },
+  { id: 'steep',    name: 'Steep hill',    deg: 26, lean: 14, roll: 1,    shelf: 1,    trees: [0.07, 0.40, 0.73, 12], clear: [58, 40] },
+  { id: 'steepest', name: 'Steepest hill', deg: 32, lean: 28, roll: 0.33, shelf: 0.64, trees: [0.50, 0.05, 0.90, 10], clear: [32, 26] } ];
 /* The snow. Along the slope a rider feels gravity g·sin(pitch), sliding
    friction μ·g·cos(pitch), and the drag of ploughing through powder, which
    grows with speed — a little slower than speed squared, because a board
@@ -1410,6 +1427,8 @@ let SH_K = 1.2;                                     // metres of shadow per metr
 function applyPitch(){
   const q = pitchOf();
   SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); TREE_LEAN = q.lean * Math.PI / 180;
+  ROLL = q.roll; SHELF = q.shelf; TREE_BASE = q.trees[0]; TREE_LO = q.trees[1]; TREE_TOP = q.trees[2]; SP = q.trees[3]; CLEAR_D = q.clear[0]; CLEAR_J = q.clear[1];
+  featCache.clear(); fLi = fLj = 1e9;                  // the cliffs are a different size on a different hill
   // where the snow's drag meets gravity, straight down the mean pitch — as a speed over the map, which is what S.v is
   VMAX = Math.pow(9.81 * (Math.sin(SLOPE) - SNOW_MU * Math.cos(SLOPE)) / SNOW_K, 1 / SNOW_P) * Math.cos(SLOPE);
   /* How long a shadow is. On level ground a thing throws 1/tan(sun's height)
@@ -2049,7 +2068,7 @@ function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
   const a1 = wx*X1KX + wz*X1KZ + 0.9, a2 = wx*X2KX - wz*X2KZ + 3.4;
   const c1 = Math.cos(a1), c2 = Math.cos(a2) * hf;
   let dx = X1A*X1KX*c1 + X2A*X2KX*c2;
-  let dz = -TANS + R1A*R1K*Math.cos(wz*R1K) + hf*R2A*R2K*Math.cos(wz*R2K + 1.7)
+  let dz = -TANS + ROLL * (R1A*R1K*Math.cos(wz*R1K) + hf*R2A*R2K*Math.cos(wz*R2K + 1.7))
            + X1A*X1KZ*c1 - X2A*X2KZ*c2;
   const ft = featNear(wx, wz);                       // a drift shades like any other slope
   /* A cliff's mound is one plain sunlit white. It used to be shaded like any
