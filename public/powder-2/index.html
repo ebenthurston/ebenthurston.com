@@ -2517,6 +2517,15 @@ function drawRidges(){
    far tree is not a big picture squeezed into a few pixels, which sparkles. */
 const TS_W = 240, TS_H = 560, TS_CX = 120, TS_Y0 = 548, TS_Y1 = 20, TS_HW = 110, TS_MIPS = 5;
 const TREE_KINDS = 6;
+/* …and four young ones: the little firs standing a metre or two out of the
+   snow. Painted by the same hand as the big trees — whorls of drooping
+   boughs, ragged underneath, each with its own lump of snow — but a young
+   fir is a different shape: six to eight whorls, not twenty; as wide as it is
+   tall; its lowest boughs lying on the snow, so no trunk shows; every bough
+   loaded, and the top gone under one rounded cap. (They were three flat
+   tiers and a cap, drawn by hand in a different, simpler language than the
+   trees standing next to them.) */
+const YOUNG_KINDS = 4;
 const GREENS = [[17,40,31],[22,37,27],[19,44,38],[29,42,25],[15,36,34],[25,40,24]];
 let treeKinds = null;
 function dice(seed){                                  // a small seeded generator: the same tree every time
@@ -2558,26 +2567,33 @@ function paintTree(g, kind, mode, la, side){
     g.globalCompositeOperation = 'destination-out'; poly(pts, '#000'); g.globalCompositeOperation = 'source-over';
   };
   const oval = (x, y, rx, ry) => { const o = []; for(let k=0;k<14;k++){ const a = k/14*6.2832; o.push([x + Math.cos(a)*rx, y + Math.sin(a)*ry]); } return o; };
-  const n = 17 + Math.floor(R() * 8);
-  const full = 0.80 + 0.26*R(), droop = 0.24 + 0.22*R(), snowy = 0.86 + 0.14*R(), lean = (R() - .5) * 0.045, taper = 0.78 + 0.3*R();
+  const young = kind >= TREE_KINDS;
+  const rn = R(), rf = R(), rd = R(), rs = R(), rl = R(), rt = R();      // the same six throws either way: the big trees stay the trees they were
+  const n = young ? 5 + Math.floor(rn * 3) : 17 + Math.floor(rn * 8);
+  const full = young ? 0.90 + 0.12*rf : 0.80 + 0.26*rf, droop = young ? 0.26 + 0.18*rd : 0.24 + 0.22*rd,
+        snowy = young ? 1 : 0.86 + 0.14*rs, lean = (rl - .5) * (young ? 0.07 : 0.045), taper = young ? 0.85 + 0.25*rt : 0.78 + 0.3*rt;
 
-  if(BASE){ g.fillStyle = 'rgb(40,29,22)'; g.fillRect(TS_CX - 3, Y(0.88), 6, Y(0.03) - Y(0.88)); }
+  if(BASE && !young){ g.fillStyle = 'rgb(40,29,22)'; g.fillRect(TS_CX - 3, Y(0.88), 6, Y(0.03) - Y(0.88)); }
+  if(young){                                          // the dark of the tree itself, for the whorls to hang on
+    const ty = Y(0.84), tx = TS_CX + lean * (TS_Y0 - ty), bw = TS_HW * 0.60 * full;
+    solid([[TS_CX - bw, Y(0.02)], [tx - 10, ty], [tx + 10, ty], [TS_CX + bw, Y(0.02)]], leaf(0.40, 0.10));
+  }
   for(let i=0;i<n;i++){
     const u = i / (n - 1);                            // 0 at the bottom … 1 at the top
-    const f = 0.09 + 0.86 * Math.pow(u, 0.95);
-    const y = Y(f), cx = TS_CX + lean * (TS_Y0 - y);
-    const prof = Math.pow(1 - u, taper) * (u < 0.10 ? 0.84 + 1.6*u : 1);
-    const rad = Math.min(TS_HW - 4, TS_HW * prof * full * (0.76 + 0.34*R())) + 4;
-    const th = rad * 0.12 + 3.2;
+    const f = young ? 0.08 + 0.72 * u + (i && i < n - 1 ? (R() - .5) * 0.36 / (n - 1) : 0) : 0.09 + 0.86 * Math.pow(u, 0.95);   // a young one's whorls are not evenly spaced
+    const y = Y(f), cx = TS_CX + lean * (TS_Y0 - y) + (young ? (R() - .5) * 14 : 0);
+    const prof = young ? Math.pow(1 - 0.80*u, taper) : Math.pow(1 - u, taper) * (u < 0.10 ? 0.84 + 1.6*u : 1);
+    const rad = Math.min(TS_HW - 4, TS_HW * prof * full * (young ? 0.74 + 0.34*R() : 0.76 + 0.34*R())) + 4;
+    const th = young ? rad * 0.13 + 7 : rad * 0.12 + 3.2;       // few whorls, far apart: each bough is a thicker thing
     const dark = 0.74 + 0.26*u;                       // low boughs sit in the shade of the ones above
     const gap = (TS_Y0 - TS_Y1) * 0.86 / (n - 1);     // room between one whorl and the next
     const gl = gloom(f);
     solid(oval(cx, y + th*1.0, rad*0.36, th*1.5), leaf(0.36 * dark, gl));      // the dark you see into, under the tier
     for(const sd of [-1, 1]){
       const r1 = R(), r2 = R(), r3 = R(), r4 = R(), r5 = R(), r6 = R(), r7 = R();
-      const yb = y + (r7 - .5) * gap * 0.8;            // the two sides of a whorl never sit level
+      const yb = y + (r7 - .5) * gap * (young ? 0.42 : 0.8);            // the two sides of a whorl never sit level
       const len = Math.min(rad * (0.62 + 0.48*r1), (sd > 0 ? TS_W - 5 - cx : cx - 5));
-      const dy = rad * lerp(droop + 0.10, -0.12, u) * (0.75 + 0.5*r2);     // tips hang at the bottom, lift near the top
+      const dy = rad * lerp(droop + 0.10, young ? 0.10 : -0.12, u) * (0.75 + 0.5*r2);     // tips hang at the bottom, lift near the top (under this much snow, a young one's never lift)
       const M = 6, up = [], lo = [], cap = [], capLo = [];
       const lineY = t => yb + dy*t*t;
       for(let k=0;k<=M;k++){ const t = k/M; up.push([cx + sd*len*t, lineY(t) - th*(1 - t)*0.85]); }
@@ -2585,7 +2601,7 @@ function paintTree(g, kind, mode, la, side){
         const t = k/M, hang = (k % 2 ? 1 : 0.3) * th * (0.6 + 0.9*R()) * (0.55 + 0.55*(1 - t));
         lo.push([cx + sd*(len*t - len*0.035), lineY(t) + th*(1 - t)*1.2 + 1.2 + hang]);
       }
-      const a0 = 0.03 + 0.07*r5, a1 = 0.88 + 0.10*r6, sn = th * (1.15 + 1.05*r4);
+      const a0 = 0.03 + 0.07*r5, a1 = 0.88 + 0.10*r6, sn = th * (young ? 1.35 + 0.85*r4 : 1.15 + 1.05*r4);
       for(let k=0;k<=M;k++){
         const t = a0 + (a1 - a0)*k/M, bell = Math.pow(Math.sin(Math.PI * (0.08 + 0.84*k/M)), 0.6);
         const by = lineY(t) - th*(1 - t)*0.85;
@@ -2599,20 +2615,43 @@ function paintTree(g, kind, mode, la, side){
         if(snowHere) light(cap.concat(capLo), col(SNOW_L, 1));
       }
     }
-    const nb = 1 + (R() < 0.55 ? 1 : 0);              // boughs coming toward you, over the trunk
+    const rnb = R(), nb = young ? 2 : 1 + (rnb < 0.55 ? 1 : 0);              // boughs coming toward you, over the trunk
     for(let b=0;b<2;b++){
       const r1 = R(), r2 = R(), r3 = R(), r4 = R(), r5 = R();
       const jag = [R(), R(), R(), R()];
       if(b >= nb) continue;
-      const bx = cx + (r1 - .5) * rad * 0.95, bw = rad * (0.24 + 0.22*r2) + 3, bl = th*2.1 + rad*0.15*r3, yt = y - th*0.55;
+      const bx = cx + (r1 - .5) * rad * 0.95, bw = (rad * (0.24 + 0.22*r2) + 3) * (young ? 1.35 : 1), bl = th*2.1 + rad*0.15*r3, yt = y - th*0.55;
       const pts = [[bx - bw*0.5, yt], [bx + bw*0.5, yt]];
       for(let k=0;k<4;k++){ const t = k/3; pts.push([bx + bw*(0.56 - 1.12*t), yt + bl*(0.55 + 0.45*jag[k]) * (0.7 + 0.6*Math.sin(Math.PI*(0.15 + 0.7*t)))]); }
       solid(pts, leaf(dark * (0.92 + 0.30*r4), gl));
       if(r5 < snowy){
-        if(BASE) poly(oval(bx, yt + 0.5, bw*0.56, th*0.58 + 2.0), inGloom(SNOW_S, 1, gl));
-        light(oval(bx + sun*bw*0.14, yt - 0.3, bw*0.40, th*0.42 + 1.4), col(SNOW_L, 0.95));
+        const sk = young ? 1.5 : 1;
+        if(BASE) poly(oval(bx, yt + 0.5, bw*0.56, (th*0.58 + 2.0)*sk), inGloom(SNOW_S, 1, gl));
+        light(oval(bx + sun*bw*0.14, yt - 0.3*sk, bw*0.40, (th*0.42 + 1.4)*sk), col(SNOW_L, 0.95));
       }
     }
+  }
+  if(young){
+    /* The top of a young one is under a cap: one rounded lump, heavier to a
+       side, with — on about half — the leader still standing out of it. */
+    const ty = Y(0.775), tx = TS_CX + lean * (TS_Y0 - ty), rx = TS_HW * 0.37 * full * (0.85 + 0.3*R()), hh = (ty - Y(0.925)) * (0.8 + 0.3*R());   // broad and low: a lump, not a ball
+    const sk = (R() - .5) * 0.5, poke = R() < 0.5, lumps = [R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R()];
+    const dome = (ox, sx, sy) => {
+      const o = [];
+      for(let k=0;k<=10;k++){
+        const a = Math.PI * k/10;
+        o.push([tx + ox - Math.cos(a)*rx*sx*(1 - sk*Math.cos(a)), ty - Math.pow(Math.sin(a), 0.75) * hh*sy * (0.80 + 0.36*lumps[k])]);
+      }
+      o.push([tx + ox + rx*sx*0.62, ty + hh*0.34], [tx + ox - rx*sx*0.10, ty + hh*0.18], [tx + ox - rx*sx*0.66, ty + hh*0.38]);   // it sags over the top whorl at both ends
+      return o;
+    };
+    if(poke){
+      const px = tx + sk*rx*0.5;
+      solid([[px - 6, ty - hh*0.7], [px + 6, ty - hh*0.7], [px + lean*30, Y(1.0)]], col(green, 1.5));
+    }
+    solid(dome(0, 1, poke ? 0.82 : 1), `rgb(${SNOW_S[0]},${SNOW_S[1]},${SNOW_S[2]})`);
+    light(dome(sun*rx*0.16, 0.74, (poke ? 0.82 : 1) * 0.90).map(([x, yy]) => [x, yy - hh*0.03]), col(SNOW_L, 1));
+    return;
   }
   // the leader, iced
   const ty = Y(0.93), tx = TS_CX + lean * (TS_Y0 - ty);
@@ -2636,7 +2675,7 @@ function buildTrees(){
     return out;
   };
   treeKinds = [];
-  for(let k=0;k<TREE_KINDS;k++){
+  for(let k=0;k<TREE_KINDS + YOUNG_KINDS;k++){
     const base = chain(g => paintTree(g, k, 0));
     const fog = base.map(c => {
       const f = document.createElement('canvas'); f.width = c.width; f.height = c.height;
@@ -2785,82 +2824,13 @@ function drawTree(t){
     return;
   }
 
-  if(t.soft){
-    /* A young fir under a heavy load. Built the way the big ones read — tiers
-       of dark boughs, each sagging under its own pillow of snow, narrowing to
-       the top — but squat, and mostly snow: three tiers and a cap, each tier
-       pushed a little off-centre and lumped its own way so no two match.
-       The near face is in shade (the sun is beyond it) and the light sits
-       along the tops and the sun's side.
-       (It was three white balls with twigs: a cartoon cloud. Then one smooth
-       mound with two seams, which looked back at you like a sleeping face.)
-       You can ride straight through it. */
-    const sd = Math.floor(t.tint * 1e6);
-    const R1 = n => { const x = Math.sin(sd * 0.0137 + n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  if(t.soft && wpx < 4.5){                           // a young fir, far off: a pale bump with a dark fleck under it
     const lx = clamp(Math.tan(clamp(SUN_AZ - S.yaw, -1.2, 1.2)) * F / 620, -1, 1);       // <0: sun to the left
     const cx = p.sx, by = p.sy, w = wpx, h = hpx;
-    const green = fogMix([32,54,46], fogT*.85), green2 = fogMix([56,84,66], fogT*.85);
-    const shade = fogMix([186,206,232], fogT), lit = fogMix([252,254,255], fogT*.7);
-    if(w < 4.5){                                      // far off: a pale bump with a dark fleck under it
-      const ell = (x, y, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); ctx.fill(); };
-      ell(cx, by - h*.16, w*.95, Math.max(.6, h*.14), green);
-      ell(cx, by - h*.44, w*.84, h*.44, shade);
-      ell(cx + lx*w*.14, by - h*.54, w*.62, h*.30, lit);
-      return;
-    }
-    // a pillow of snow lying on a tier: lumpy over the top, sagging a little underneath
-    const pillow = (xc, yb, hw, th, k, col) => {
-      const sk = (R1(70 + k) - .5) * .5;               // heavier on one side than the other
-      ctx.fillStyle = col; ctx.beginPath();
-      for(let n=0;n<=8;n++){
-        const a = Math.PI * n/8, lump = .72 + .56 * R1(k*9 + n);
-        const X = xc - Math.cos(a)*hw*(1 - sk*Math.cos(a)), Y = yb - Math.pow(Math.sin(a), .75) * th * lump * (1 - sk*.6*Math.cos(a));
-        n ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y);
-      }
-      ctx.quadraticCurveTo(xc + hw*.3, yb + th*.30, xc, yb + th*.16);
-      ctx.quadraticCurveTo(xc - hw*.4, yb + th*.30, xc - hw, yb);
-      ctx.closePath(); ctx.fill();
-    };
-    // the small ones are two tiers and wide: more bush than tree. No neat stack: each tier slides off the one below.
-    const TIERS = t.h < 1.75 ? 2 : 3, step = .75 / TIERS, lean = (R1(31) - .5) * w * .30;
-    // the body of the tree behind the tiers, so they hang on something: without it they were plates floating one above another
-    ctx.fillStyle = green;
-    ctx.beginPath();
-    ctx.moveTo(cx - w*.62, by - h*.04); ctx.lineTo(cx + lean*TIERS - w*.10, by - h*.80);
-    ctx.lineTo(cx + lean*TIERS + w*.10, by - h*.80); ctx.lineTo(cx + w*.62, by - h*.04);
-    ctx.closePath(); ctx.fill();
-    for(let i=0;i<TIERS;i++){
-      const yb = by - h*(.13 + step*i + .04*(R1(34 + i) - .5)), hw = w * (1.04 - (.75/TIERS)*i) * (.82 + .34*R1(20 + i));
-      const xc = cx + lean*i + (R1(30 + i) - .5) * w * .30;
-      const dr = h * (.085 + .03*R1(40 + i));          // how far the bough tips hang below the load
-      // the boughs: a dark skirt, ragged along its lower edge, tips out past the snow
-      ctx.fillStyle = i === 1 ? green2 : green;
-      ctx.beginPath();
-      ctx.moveTo(xc - hw*1.16, yb + dr);
-      ctx.lineTo(xc - hw*.55, yb - h*.10); ctx.lineTo(xc + hw*.55, yb - h*.10);
-      ctx.lineTo(xc + hw*1.16, yb + dr);
-      for(let n=1;n<8;n++){
-        const X = xc + hw*1.16 - (hw*2.32) * (n + (R1(80 + i*8 + n) - .5) * .7) / 8;
-        ctx.lineTo(X, yb + (n % 2 ? dr*.15 : dr*(.45 + 1.0*R1(50 + i*8 + n))));
-      }
-      ctx.closePath(); ctx.fill();
-      // its load
-      const th = h * (.17 + .05*R1(60 + i)) * (TIERS === 2 ? 1.3 : 1);
-      pillow(xc, yb, hw*.96, th, i, shade);
-      pillow(xc + lx*hw*.10, yb - th*.20, hw*.78, th*.74, i, lit);
-    }
-    // the cap, and on some the leader still standing clear of it
-    const yc = by - h*(.13 + step*TIERS) + h*.04, xcap = cx + lean*TIERS + (R1(33) - .5) * w * .16;
-    if(R1(8) > .45){
-      const tip = (R1(7) - .5) * w * .22;
-      ctx.fillStyle = green;
-      ctx.beginPath();
-      ctx.moveTo(xcap - w*.07, yc - h*.05); ctx.lineTo(xcap + tip, yc - h*(.30 + .10*R1(9))); ctx.lineTo(xcap + w*.07, yc - h*.05);
-      ctx.closePath(); ctx.fill();
-    }
-    const capW = w * (TIERS === 2 ? .40 : .30);
-    pillow(xcap, yc, capW, h*.17, 5, shade);
-    pillow(xcap + lx*capW*.12, yc - h*.03, capW*.77, h*.125, 5, lit);
+    const ell = (x, y, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 6.2832); ctx.fill(); };
+    ell(cx, by - h*.16, w*.95, Math.max(.6, h*.14), fogMix([32,54,46], fogT*.85));
+    ell(cx, by - h*.44, w*.84, h*.44, fogMix([186,206,232], fogT));
+    ell(cx + lx*w*.14, by - h*.54, w*.62, h*.30, fogMix([252,254,255], fogT*.7));
     return;
   }
 
@@ -2872,7 +2842,8 @@ function drawTree(t){
      the same shape laid over by distance. */
   if(!treeKinds) buildTrees();
   const hk = Math.floor(t.tint * 1e6);
-  const K = treeKinds[hk % TREE_KINDS], mir = (hk >> 4) & 1 ? -1 : 1;
+  const kd = t.soft ? TREE_KINDS + hk % YOUNG_KINDS : hk % TREE_KINDS;     // the little ones are young firs: see YOUNG_KINDS
+  const K = treeKinds[kd], mir = (hk >> 4) & 1 ? -1 : 1;
   const sunA  = clamp(SUN_AZ - S.yaw, -1.2, 1.2);
   const LX    = clamp(Math.tan(sunA) * F / 620, -1, 1);   // <0 sun to the left
   const litSide = LX >= 0 ? 1 : -1;
@@ -2918,6 +2889,7 @@ function drawTree(t){
     return [a[0] + uX*d, a[1] + uY*d];
   };
   const t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
+  if(!t.soft){                                        // (a young fir's boughs lie on the snow: no stem shows)
   ctx.fillStyle = fogMix([44,32,24], fogT);
   ctx.beginPath(); ctx.moveTo(t3[0], t3[1]);
   for(let n=0;n<=18;n++){ const f = foot(trw * Math.cos(Math.PI * n/18)); ctx.lineTo(f[0], f[1]); }
@@ -2929,8 +2901,9 @@ function drawTree(t){
     for(let n=0;n<=8;n++){ const f = foot(trw * litSide * Math.cos(1.318 * n/8)); ctx.lineTo(f[0], f[1]); }
     ctx.lineTo(e2[0], e2[1]); ctx.closePath(); ctx.fill();
   }
+  }
 
-  const su = t.cr * 1.12 * (p.k*0.7 + q.k*0.3) / TS_HW, sv = 1 / (TS_Y0 - TS_Y1);
+  const su = t.cr * (t.soft ? 1.18 : 1.12) * (p.k*0.7 + q.k*0.3) / TS_HW, sv = 1 / (TS_Y0 - TS_Y1);
   // the smallest copy that is still at least as big as it will be drawn
   const tall = hpx * TS_H * sv * (CV.width / W);
   const lv = clamp(Math.floor(Math.log2(TS_H / Math.max(1, tall)) + 0.3), 0, TS_MIPS - 1);
@@ -2939,7 +2912,7 @@ function drawTree(t){
   const la = clamp(Math.abs(LX) * 2.4, 0, 1);
   if(tall > TS_H * 1.2 && !fading){                             // bigger than its picture: draw it fresh (see paintTree)
     ctx.translate(-TS_CX, -TS_Y0);
-    paintTree(ctx, hk % TREE_KINDS, 3, la, litSide*mir > 0 ? 1 : -1);
+    paintTree(ctx, kd, 3, la, litSide*mir > 0 ? 1 : -1);
     ctx.restore();
     return;
   }
