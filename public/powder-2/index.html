@@ -962,7 +962,10 @@ function lipBack(f){
        the air it is rock you are over, not snow. */
     const len = w < 0.10 ? 0 : Math.pow(w, 0.8) * (5.5 + 7.5*vnoise(n*0.17 + 1.7, sd, 57)) * slab * (0.95 + 0.10*j1);
     const us = [0, F_FACE + 0.08, F_FACE + 0.08 + len*brk, F_FACE + 0.08 + len];
-    rows.push({ len, pts: us.map((u, k) => [x, surfY(x, z0 + u) + (k ? 0.03 : 0), z0 + u]),
+    /* The rock starts a hand's breadth UNDER the snow of the lip, not level
+       with it: level, a hair of it showed past the edge from up the hill, in
+       dashes, wherever the white of the rim ran thin. */
+    rows.push({ len, pts: us.map((u, k) => k ? [x, surfY(x, z0 + u) + 0.03, z0 + u] : [x, surfY(x, z0) - 0.14, z0 + 0.05]),
                 tone: [j3, vnoise(n*0.5 + 4.1, sd, 58), j4], snow: R() < 0.22 ? 1 + Math.floor(R()*2) : 0, sf: 0.15 + 0.55*R() });
   }
   /* And a few outliers below the main slab, standing out of the snow on their
@@ -1026,7 +1029,7 @@ function lipPebbles(f){
 }
 /* The snow that hides it: the top of the shelf, from the lip back up the hill
    as far as the shelf goes, as a coarse sheet of points. (See drawLipBack.) */
-const SHELF_U = [0, -1.5, -4, -8, -14, -24, -38, -56], SHELF_N = 30;
+const SHELF_U = [0, -1.5, -4, -8, -14, -24, -38, -56], SHELF_N = LIP_N;      // the same columns as the edge itself, so the two meet point for point
 function lipShelf(f){
   if(f.shelf) return f.shelf;
   const rows = [];
@@ -1668,7 +1671,8 @@ function drawLipBack(L){
     const Sh = L.shelf;
     ctx.globalAlpha = 1;
     ctx.beginPath();
-    for(let m=0;m<Sh.length-1;m++) for(let k=0;k<SHELF_U.length-1;k++) backQuad(Sh[m][k], Sh[m+1][k], Sh[m+1][k+1], Sh[m][k+1]);
+    const st = L.cz > 60 ? 4 : L.cz > 25 ? 2 : 1;       // full detail only where the edge is close enough to see the difference
+    for(let m=0;m<Sh.length-1;m+=st) for(let k=0;k<SHELF_U.length-1;k++) backQuad(Sh[m][k], Sh[m+st][k], Sh[m+st][k+1], Sh[m][k+1]);
     ctx.clip();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(groundCV, 0, 0, groundBlit[0], groundBlit[1]);
@@ -1696,21 +1700,11 @@ function drawLip(L){
     if(any){ ctx.lineTo(x1 + 8, x0); ctx.lineTo(x1 + 8, -400); ctx.closePath(); ctx.clip(); }
   }
 
-  // the gap: darkest hard under the edge, easing off away from it
-  for(let g=0; g<10; g++){                             // ten thin washes, each a little shorter: a falling-off with no steps in it
-    const part = Math.pow(1 - g/10, 1.5), al = g === 9 ? 0.16 : 0.058;
-    ctx.fillStyle = `rgba(56,82,140,${al * fade * (f.drop ? 1 : 0.8)})`;
-    for(const run of lipRuns(P, n => P[n].w > 0.05)){
-      if(run.length < 2) continue;
-      ctx.beginPath();
-      run.forEach((n, q) => q ? ctx.lineTo(P[n].sx, P[n].sy + 0.5) : ctx.moveTo(P[n].sx, P[n].sy + 0.5));
-      for(let q=run.length-1;q>=0;q--){
-        const n = run[q], p = P[n];
-        ctx.lineTo(p.sx, p.sy - part * clamp(p.k * (0.10 + 0.30*ch(n*0.47)) * p.w * deep, 0.9, f.drop ? 26 : 14));
-      }
-      ctx.closePath(); ctx.fill();
-    }
-  }
+  /* (There was a cold blue band here, just past the edge, to say the ground
+     had gone. It read as a shadow line ruled across the hill. The snow's own
+     skyline needs nothing of the kind — it is a white edge with whatever is
+     beyond it showing past — and neither does this: an edge is the same thing,
+     nearer.) */
   // the rim
   ctx.lineCap = 'round';
   for(let n=0;n<P.length-1;n++){
