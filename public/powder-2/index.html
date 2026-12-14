@@ -2262,8 +2262,11 @@ function groundTone(){
    the snow — trunk, then the widest boughs, tapering to the tip — following the
    terrain, clipped at the lens, and all of one distance band are filled as a
    single path so two overlapping shadows are no darker than one. */
-const SH_TREE = [[0, -1], [0.13, -1], [0.17, 1], [0.42, 0.74], [0.70, 0.40], [1, 0.03]];   // [along, width: -1 = trunk, else × crown]
-const SH_LOW  = [[0, .9], [.35, .92], [.7, .66], [.9, .36], [1, .04]];   // rounds off to a point: a blunt end made a box of it
+/* A fir's shadow is the fir: full at the skirt, drawing in, and ending in the
+   long thin spire of its leader — which, narrower than the blur laid over the
+   sheet, fades out rather than stops. Both end at nothing. */
+const SH_TREE = [[0, -1], [0.13, -1], [0.17, 1], [0.40, 0.72], [0.62, 0.42], [0.80, 0.19], [0.92, 0.06], [1, 0]];   // [along, width: -1 = trunk, else × crown]
+const SH_LOW  = [[0, .9], [.35, .92], [.7, .66], [.88, .34], [.97, .10], [1, 0]];
 // Is this point of ground hidden behind a nearer crest? Same test the trees use.
 function groundHidden(p){
   const oy = occY(p.sx, p.cz);
@@ -2297,7 +2300,12 @@ function shadowPath(sm, grow){
   const NEAR = 0.6;
   let pl = null, pr = null, phid = true;
   for(const m of sm){
-    const w = m.w * grow + (grow - 1) * m.s * 7;         // the edge softens toward the tip
+    /* The edge softens along its length — but not at the tip, which stays a
+       point. (The softening used to grow all the way to the end: 0.7 m of
+       width on the very tip. While shadows ran twice too long their tips lay
+       off the bottom of the frame; at their true length they land on the
+       snow in front of you, and that width was a box on the end of each.) */
+    const w = m.w * grow + (grow - 1) * 7 * m.s * (1 - m.s*m.s*m.s);
     const l = projRaw(m.x + SHDZ*w, m.y - m.gy*w, m.z - SHDX*w);
     const r = projRaw(m.x - SHDZ*w, m.y + m.gy*w, m.z + SHDX*w);
     if(pl && !phid && !m.hid){
@@ -2884,10 +2892,30 @@ function drawTree(t){
      eye, so it is nearly a line far off and plainly round at your feet.
      (It was cut off square, which is a plank stood on the snow.) */
   const trw = Math.max(1, p.k * t.tr);
-  const fry = trw * Math.max(.22, wry / wr);          // how far the foot bellies below the trunk's own line
-  const foot = w => {                                 // the point of the foot `w` px across: down the trunk's own axis from its line
-    const u = clamp(w / trw, -1, 1), d = fry * Math.sqrt(1 - u*u) / hpx, a = A(0, w);
-    return [a[0] - axX*d, a[1] - axY*d];
+  const fry = trw * Math.max(.22, wry / wr);          // how far the foot bellies below the snow's line
+  /* And it stands IN the snow, not on a level cut: the foot follows the line
+     the ground itself makes across the stem — on the side of a mound, across
+     a roll, with your head over in a turn — the way the rocks' does. Each
+     edge of the trunk runs on down its own line until it meets that. (The
+     foot was square to the trunk, so on tilted snow one side of it hung in
+     the air and the other was buried.) */
+  let gx = 1, gy = 0;                                  // the snow's line across the stem, on screen
+  if(trw > 1.8){
+    const ro = Math.max(0.45, t.tr * 2.2);
+    const gl = proj(t.x - ro*cam.cy, surfY(t.x - ro*cam.cy, t.z + ro*cam.sy), t.z + ro*cam.sy),
+          gr = proj(t.x + ro*cam.cy, surfY(t.x + ro*cam.cy, t.z - ro*cam.sy), t.z - ro*cam.sy);
+    if(gl && gr && gr.sx - gl.sx > 0.5){
+      const sl = clamp((gr.sy - gl.sy) / (gr.sx - gl.sx), -1.2, 1.2), n = Math.hypot(1, sl);
+      gx = 1 / n; gy = sl / n;
+    }
+  }
+  const uX = axX / hpx, uY = axY / hpx;               // up the trunk
+  const gCross = gx*uY - gy*uX, gN = gx*ny - gy*nx;
+  const foot = w => {                                 // the point of the foot `w` px across the trunk
+    const u = clamp(w / trw, -1, 1), a = A(0, w);
+    const run = Math.abs(gCross) > 0.2 ? clamp(-w * gN / gCross, -trw*1.6, trw*1.6) : 0;   // along the trunk, to the snow's line
+    const d = run - fry * Math.sqrt(1 - u*u);
+    return [a[0] + uX*d, a[1] + uY*d];
   };
   const t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
   ctx.fillStyle = fogMix([44,32,24], fogT);
