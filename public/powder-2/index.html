@@ -2967,27 +2967,17 @@ function rigSetup(){
      the snow. Its shade stays down on the snow and falls away (see `h`). */
   const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.20 * e;
   const sl = slip + tw;
-  /* How the nose rides through a turn. Going straight it planes, sat back.
-     Tip the board onto an edge and the WHOLE of that edge goes in first —
-     the nose comes down and the rail meets the snow nearly at the tip. Dig
-     in deeper and the nose comes up again, higher than before, and the place
-     where the rail leaves the snow runs back down the board toward your
-     foot. So the float is set from where that place should be: far up the
-     rail when the turn starts, close to the foot when it is deep. (With the
-     nose held at one angle it went the other way: the deeper the edge, the
-     further UP the board the cut began.) */
-  const bank = clamp(S.turn*0.40, -.30, .30), dg = Math.abs(bank) / 0.30;
-  const fStraight = 0.17 + 0.06 * clamp(S.v / 20, 0, 1);
-  const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
-  const reach = lerp(0.36, ride === 'skis' ? 0.05 : 0.10, sm(dg / 0.6));            // how far ahead of the pivot the rail leaves the snow
-  const fTurn = Math.min(0.34, (ride === 'skis' ? 0.060 : 0.140) * 0.30 * dg / reach);
-  const float = lerp(fStraight, fTurn, sm(dg / 0.2));
+  /* The board holds ONE attitude through a turn: it rolls onto its edge and
+     that is all. (For a while the nose came down as a turn began and rose as
+     it deepened, which is what a real board does, a little — and drawn, it
+     was a nose bobbing up and down in the corner of your eye on every turn.) */
+  const bank = clamp(S.turn*0.40, -.30, .30);
   rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
           bank,                                                 // and the board rolls onto its edge
           tip: 0.20 * e, flat: false, tuck: 0.15 * e,
           /* Deep snow, not hardpack: you ride it sat back, the tail sunk and
              the nose planing up out of it — more the faster you go. */
-          float: float * (1 - e),
+          float: (0.17 + 0.06 * clamp(S.v / 20, 0, 1)) * (1 - e),
           cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
           h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
           lift: Math.sin(S.bob) * 0.008 * (1 - e) + 0.15*e - 0.8*S.sq };
@@ -3138,23 +3128,19 @@ function railDitch(D){
        does not switch as you swing across the sun's line.) */
     const shade = clamp(-sd * across / 0.25, 0, 1);
     if(dig < 0.02 || shade < 0.02) continue;
-    /* Only where the rail really is under the snow, and as wide as it is deep
-       there: deepest back by your foot, running out to nothing where the
-       nose lifts clear. (Run the whole length of the rail, the forward end
-       of it lay on the snow BELOW the floating nose and showed past it — a
-       pale card tucked under the board.) */
-    const k = Math.min(1, dig * 2.5) * (D.slim ? 0.6 : 1), aT = 0.06;
-    const deep = a => Math.max(0, -deckH(a, D.b0 + sd*D.hw(a), 0));
-    let a0 = aT;
-    for(let a = aT; a <= D.tip && deep(a) > 0; a += 0.01) a0 = a;         // where the rail comes up out of the snow
-    const wT = 1.25 * deep(aT) * k;
-    if(a0 - aT < 0.03 || wT < 0.004) continue;
-    /* Its outer edge is ONE straight line, from where the rail leaves the
-       snow back to under your feet and off the bottom of the frame: an edge
-       cutting through snow leaves a straight cut. (The width was capped, and
-       at the cap the line bent and ran level alongside the board.) */
+    /* Where it begins is the turn's doing, not the board's: the whole edge
+       goes in as a turn starts, so the cut begins up near the nose, a thin
+       line; dig in deeper and the place it begins runs back down the board
+       toward your foot while the cut opens out behind it. The board itself
+       does not move to show this — only the line in the snow does. */
+    const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
+    const aT = 0.06, aF = RIG_FOOT, a0 = Math.min(D.tip - 0.12, RIG_PIV + lerp(0.36, D.slim ? 0.07 : 0.11, sm(dig / 0.6)));
+    const wF = lerp(0.012, 0.062, sm(dig)) * (D.slim ? 0.6 : 1);          // how wide it is beside your foot
+    /* Its outer edge is ONE straight line, from where it begins back past
+       your foot and off the bottom of the frame: an edge cutting through
+       snow leaves a straight cut. */
     const A = []; for(let a = aT; a < a0 - 1e-6; a += 0.03) A.push(a); A.push(a0);
-    const bOut = a => lerp(D.hw(aT) + wT, D.hw(a0), (a - aT) / (a0 - aT));
+    const bOut = a => D.hw(a0) + (D.hw(aF) + wF - D.hw(a0)) * (a0 - a) / (a0 - aF);
     const at = (a, t) => snowPt(a, D.b0 + sd*lerp(D.hw(a) - 0.02, bOut(a), t));
     const strip = (t0, t1, al) => {
       ctx.fillStyle = `rgba(70,104,170,${al * on * shade * clamp((dig - 0.08) / 0.16, 0, 1)})`;
