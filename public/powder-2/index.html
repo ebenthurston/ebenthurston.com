@@ -3106,13 +3106,12 @@ function drawBoardShadow(){
        else in the picture: a patch of grey snow);
      · its edges are sharp: it is drawn here, on the snow under the board,
        not in the shadow sheet, which blurs whatever goes into it;
-     · and the shade lies on the side of it the sun cannot reach — hard
-       against the outer wall when the sun is beyond that wall, hard against
-       the board when the board is what stands in the light. */
+     · and it is ONE colour. (It had two, a darker half toward the side the
+       sun cannot reach: but a clean cut that narrow reads as a single dark
+       line, and two tones in it read as two things.) */
 function railDitch(D){
   const on = 1 - clamp(S.ext * 2.5, 0, 1);
   if(on < 0.02) return;
-  const sf = SHDX*cam.sy + SHDZ*cam.cy, sr = SHDX*cam.cy - SHDZ*cam.sy, across = sr*rig.cs - sf*rig.sn;     // + : the light is travelling to the board's right
   for(const sd of [-1, 1]){
     const dig = Math.max(0, -railUp(sd));
     if(dig < 0.02) continue;
@@ -3132,8 +3131,7 @@ function railDitch(D){
       for(let k=A.length-1;k>=0;k--){ const q = at(A[k], t1); ctx.lineTo(q[0], q[1]); }
       ctx.closePath(); ctx.fill();
     };
-    strip(0, 1, 0.30);
-    if(sd * across < 0) strip(0.45, 1, 0.28); else strip(0, 0.55, 0.28);
+    strip(0, 1, 0.44);
   }
 }
 /* The lifted rail throws snow: flying grains, off the edge and outward (see
