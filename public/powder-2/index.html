@@ -837,7 +837,7 @@ function gatherVisible(){
     const base = projRaw(t.x, surfY(t.x, t.z), t.z);
     if(base.cz > far) continue;
     {
-      const L = t.h * SHLEN, tx = t.x + SHDX*L, tz = t.z + SHDZ*L;
+      const L = t.h * SH_K, tx = t.x + SHDX*L, tz = t.z + SHDZ*L;
       const e = projRaw(tx, 0, tz), m = t.cr + 4;
       const out = sd => sd*base.cx > Math.max(base.cz, 0)*tanS + m && sd*e.cx > Math.max(e.cz, 0)*tanS + m;
       if(Math.max(base.cz, e.cz) > 0.6 && !out(1) && !out(-1)){ t.scz = Math.max(base.cz, 0); casters.push(t); }
@@ -1379,25 +1379,47 @@ function updateCamera(dt){
   cam.roll = clamp(-S.turn*0.26, -.15, .15);            // lean into the turn
 }
 
-let VMAX     = 12;      // m/s where the air finally holds you, pointed straight down the mean pitch
+let VMAX     = 12;      // m/s over the map where the snow finally holds you, pointed straight down the mean pitch (worked out in applyPitch)
 /* How much hill. Not levels to clear — the same field, the same trees, the
    same jumps and drops, tipped further over. A steeper hill fills more of the
    frame with snow, drops away faster under every air, and runs away with you
    if you let it: on the mellow hill you can point it straight and drift, on
    the others turning is how you slow down. */
-/* `v`: where a rider pointed straight down the hill tops out, m/s. These are
-   powder speeds — 32, 49 and 63 km/h. (They were 45, 79 and 101: a groomed
-   race piste, not knee-deep snow, and on the steep hills it felt like a
-   booster rocket. Deep snow drags hard; nobody straight-lines trees at a
-   hundred.) `lean`: how far a tree out by the edge of the frame leans, in
-   degrees — the cue that tells the hills apart (see gatherVisible). */
+/* A hill is its pitch and nothing else: the snow is the same snow on all
+   three, so how fast you end up going is worked out, not set (see SNOW_MU).
+   `lean`: how far a tree out by the edge of the frame leans, in degrees — the
+   cue that tells the hills apart (see gatherVisible). */
 const PITCHES = [
-  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 9,    lean: 5  },
-  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 13.5, lean: 14 },
-  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 17.5, lean: 28 } ];
+  { id: 'mellow',   name: 'Mellow hill',   deg: 20, lean: 5  },
+  { id: 'steep',    name: 'Steep hill',    deg: 26, lean: 14 },
+  { id: 'steepest', name: 'Steepest hill', deg: 32, lean: 28 } ];
+/* The snow. Along the slope a rider feels gravity g·sin(pitch), sliding
+   friction μ·g·cos(pitch), and the drag of ploughing through powder, which
+   grows with speed — a little slower than speed squared, because a board
+   rides higher and ploughs less the faster it goes. One μ and one drag law
+   for every hill, so the steeper hill is faster for exactly the reason a
+   steeper hill is faster, and by exactly as much: pointed straight down they
+   top out near 34, 44 and 54 km/h along the snow. (Each hill used to have
+   its own top speed dialled in, with the drag bent to hit it — which made
+   the snow on the steepest hill more than twice as slippery as the snow on
+   the mellow one, and had it running at 74.) */
+const SNOW_MU = 0.06, SNOW_K = 0.238, SNOW_P = 1.1;
 function pitchOf(){ return PITCHES.find(q => q.id === pitch) || PITCHES[1]; }
 let TREE_LEAN = 0;                                  // how far a tree out by the edge of the frame leans outward (radians): set by the hill
-function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; TREE_LEAN = q.lean * Math.PI / 180; }
+let SH_K = 1.2;                                     // metres of shadow per metre of height, on this hill (see applyPitch)
+function applyPitch(){
+  const q = pitchOf();
+  SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); TREE_LEAN = q.lean * Math.PI / 180;
+  // where the snow's drag meets gravity, straight down the mean pitch — as a speed over the map, which is what S.v is
+  VMAX = Math.pow(9.81 * (Math.sin(SLOPE) - SNOW_MU * Math.cos(SLOPE)) / SNOW_K, 1 / SNOW_P) * Math.cos(SLOPE);
+  /* How long a shadow is. On level ground a thing throws 1/tan(sun's height)
+     of shadow per metre of itself — 2.4 m, with the sun this low. But these
+     shadows fall back UP a hill that faces the sun: the ground climbs to meet
+     the ray, and the shadow ends sooner, the steeper the hill the sooner.
+     (They were drawn at the level-ground length on every hill: twice too
+     long on the steep ones.) */
+  SH_K = 1 / (Math.tan(SUN_EL) + Math.cos(SUN_AZ) * TANS);      // cos(SUN_AZ): how squarely the shadow runs up the fall line
+}
 applyPitch();
 const THUMB_A = 0.30;   // how far a held thumb turns your head (rad)
 const GRAV   = 9.0;     // what decides whether the snow has fallen away from you
@@ -1453,11 +1475,13 @@ function update(dt){
      hands you back to the hill. (It used to steer every hill toward its own
      fixed speed, which meant that after anything slowed you, you waited.) */
   if(!S.air){
-    const pull = sl => 9.81 * sl / (1 + sl*sl) - 1.2;              // along the map, less the drag of the snow itself (deep snow: about twice a groomed run's)
-    const sl = -(surfDz(S.x, S.z)*Math.cos(S.yaw) + surfDx(S.x, S.z)*Math.sin(S.yaw));
-    const sy = Math.sin(S.yaw), air = pull(TANS) / (VMAX*VMAX);
+    const sl = -(surfDz(S.x, S.z)*Math.cos(S.yaw) + surfDx(S.x, S.z)*Math.sin(S.yaw));   // the pitch along your heading, as a gradient
+    const sec = Math.sqrt(1 + sl*sl);                              // S.v is speed over the MAP; along the snow you are going S.v·sec
+    const pull = 9.81 * (sl - SNOW_MU) / (1 + sl*sl);              // gravity less sliding friction, brought back onto the map
+    const plough = SNOW_K * Math.pow(S.v * sec, SNOW_P) / sec;     // and the powder itself
+    const sy = Math.sin(S.yaw);
     const edge = 0.24*sy*sy + 0.20*Math.abs(S.turn);
-    let acc = pull(sl) - air*S.v*S.v - edge*S.v;
+    let acc = pull - plough - edge*S.v;
     if(S.v < 6) acc = Math.max(acc, (6 - S.v) * 0.9);              // never left standing
     S.v = clamp(S.v + acc*dt, 2.2, VMAX * 1.25);
   }
@@ -2232,7 +2256,7 @@ function groundHidden(p){
    Worked out once per tree per frame; the soft-edge passes only re-widen it. */
 const SHDX = SHX / SHLEN, SHDZ = SHZ / SHLEN;
 function shadowSamples(t, NS){
-  const low = t.rock || t.soft, prof = low ? SH_LOW : SH_TREE, L = t.h * SHLEN, out = [];
+  const low = t.rock || t.soft, prof = low ? SH_LOW : SH_TREE, L = t.h * SH_K, out = [];
   const wv = q => q[1] < 0 ? t.tr*1.3 : t.cr * q[1] * (t.rock ? 1.15 : 0.92);
   for(let n=0;n<=NS;n++){
     const s = n / NS;
@@ -3133,19 +3157,18 @@ const railUp = sd => clamp(-sd * rig.bank / 0.30, -1, 1);       // +1: this rail
    length of the board, which grew and shrank with every turn.)
    The cut a dug-in rail makes is not here: that is a thing in the snow, not a
    shadow thrown across it, and is drawn sharp (railDitch). */
-/* How much of the nose's drawn height counts as clear air under it. The nose
-   is drawn riding well up, because that is how you SEE that it is floating;
-   but a board planing in powder has the snow packed close beneath it, a few
-   centimetres of daylight and no more. With a low sun every centimetre of
-   height is two and a half of shadow: taken at its full drawn height the
-   nose threw its shadow a third of a metre off, a patch out on the snow
-   that did not touch the board and did not look like it came from it. */
-const NOSE_SHADE = 0.45;
+/* How much of the nose's drawn height counts as clear air under it: nearly
+   all of it. (This was 0.45, found by eye, to stop the nose throwing its
+   shadow a third of a metre off as a loose patch on the snow. What it was
+   really standing in for was the hill: the shadow was being cast at the
+   level-ground length, 2.4 m a metre, where on a slope facing the sun it is
+   half that. With the length right — SH_K — the fudge is not needed.) */
+const NOSE_SHADE = 0.9;
 function drawBoardShadow(){
   rigSetup();
   const on = 1 - clamp(S.ext * 2.5, 0, 1);
   if(on < 0.02) return;
-  const sf = (SHDX*cam.sy + SHDZ*cam.cy) * SHLEN, sr = (SHDX*cam.cy - SHDZ*cam.sy) * SHLEN;    // metres of shadow per metre of height, ahead and to the right: the trees' own figure
+  const sf = (SHDX*cam.sy + SHDZ*cam.cy) * SH_K, sr = (SHDX*cam.cy - SHDZ*cam.sy) * SH_K;    // metres of shadow per metre of height, ahead and to the right: the trees' own figure
   const c = Math.cos(cam.roll), sn = Math.sin(cam.roll);
   const un = q => { const dx = q[0] - W/2, dy = q[1] - cam.rollY; return [W/2 + dx*c + dy*sn, cam.rollY - dx*sn + dy*c]; };
   const add = pts => {                                     // every piece wound the same way, so where two overlap they join and do not cancel
@@ -3755,7 +3778,11 @@ function frame(now){
   const dt = clamp((now - last) / 1000, 0, 1/20);
   last = now;
   update(dt);
-  if(mode === 'ride') bedSet(clamp(S.v / 14, 0, 1.7) * (1 + 0.25*S.ext), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1.3));
+  /* The wind is the air going past your ears: its loudness goes as the square
+     of your real speed through it — along the snow, or along your arc in the
+     air — and nothing else. (It was the speed over the map, which on the
+     steepest hill is 15% short, with a quarter added in the air by hand.) */
+  if(mode === 'ride') bedSet(clamp((S.spd || S.v) / 14, 0, 1.7), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1.3));
   musicTick();
   render();
   requestAnimationFrame(frame);
