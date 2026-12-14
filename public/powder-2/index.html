@@ -996,10 +996,13 @@ function lipBack(f){
     const dx = -f.hw + 2*f.hw*n/LIP_N, x = f.x + dx, z0 = f.z + lipOff(f, dx), w = featW(f, x);
     if(run-- <= 0){ run = 1 + Math.floor(R()*3); slab = 0.62 + 0.62*R(); brk = 0.30 + 0.36*R(); }
     const j1 = R(), j3 = R(), j4 = R();
-    /* It runs well out under you: six to fourteen metres of slab below the
+    /* It runs well out under you: three to nine metres of slab below the
        face in the middle of the drop, far enough that for the first moment in
-       the air it is rock you are over, not snow. */
-    const len = w < 0.10 ? 0 : Math.pow(w, 0.8) * (5.5 + 7.5*vnoise(n*0.17 + 1.7, sd, 57)) * slab * (0.95 + 0.10*j1);
+       the air it is rock you are over, not snow. (It was six to fourteen,
+       sized for riders coming off the edge at twice the speed; at powder
+       speeds a slow rider on the mellow hill comes down eleven metres out,
+       and that has to be snow.) */
+    const len = w < 0.10 ? 0 : Math.pow(w, 0.8) * (3.2 + 4.3*vnoise(n*0.17 + 1.7, sd, 57)) * slab * (0.95 + 0.10*j1);
     const us = [0, F_FACE + 0.08, F_FACE + 0.08 + len*brk, F_FACE + 0.08 + len];
     /* The rock starts a hand's breadth UNDER the snow of the lip, not level
        with it: level, a hair of it showed past the edge from up the hill, in
@@ -1014,7 +1017,8 @@ function lipBack(f){
   for(let q=0;q<ni;q++){
     const n0 = 6 + Math.floor(R() * (LIP_N - 14)), wide = 1 + Math.floor(R()*3), row = rows[n0], rowB = rows[n0 + wide];
     if(row.len < 3 || rowB.len < 3) continue;
-    const u0 = F_FACE + Math.max(row.len, rowB.len) + 1.2 + 5.5*R(), long = 1.6 + 3.2*R(), mid = 0.35 + 0.3*R();
+    const u0 = F_FACE + Math.max(row.len, rowB.len) + 0.6 + 2.2*R(), long = 1.0 + 1.6*R(), mid = 0.35 + 0.3*R();
+    if(u0 + long > F_FACE + 10.5){ R(); R(); R(); continue; }          // nothing out where a slow rider lands
     const at = (rw, u, lean) => { const x = rw.pts[0][0] + lean, z = rw.pts[0][2] + u; return [x, surfY(x, z) + 0.03, z]; };
     const sk = (R() - .5) * 1.2;
     f.isles.push({ tone: R(), pts: [at(row, u0, 0), at(rowB, u0 + sk*0.6, 0), at(row, u0 + long*mid, 0), at(rowB, u0 + long*mid + sk, 0),
@@ -1381,13 +1385,19 @@ let VMAX     = 12;      // m/s where the air finally holds you, pointed straight
    frame with snow, drops away faster under every air, and runs away with you
    if you let it: on the mellow hill you can point it straight and drift, on
    the others turning is how you slow down. */
+/* `v`: where a rider pointed straight down the hill tops out, m/s. These are
+   powder speeds — 32, 49 and 63 km/h. (They were 45, 79 and 101: a groomed
+   race piste, not knee-deep snow, and on the steep hills it felt like a
+   booster rocket. Deep snow drags hard; nobody straight-lines trees at a
+   hundred.) `lean`: how far a tree out by the edge of the frame leans, in
+   degrees — the cue that tells the hills apart (see gatherVisible). */
 const PITCHES = [
-  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 12.5 },
-  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 22 },
-  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 28 } ];
+  { id: 'mellow',   name: 'Mellow hill',   deg: 20, v: 9,    lean: 5  },
+  { id: 'steep',    name: 'Steep hill',    deg: 26, v: 13.5, lean: 14 },
+  { id: 'steepest', name: 'Steepest hill', deg: 32, v: 17.5, lean: 28 } ];
 function pitchOf(){ return PITCHES.find(q => q.id === pitch) || PITCHES[1]; }
-let TREE_LEAN = 0;                                  // how far a tree at the edge of the frame leans outward (radians): 5°, 12.5°, 20° by hill
-function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; TREE_LEAN = (5 + (q.deg - 20) * 1.25) * Math.PI / 180; }
+let TREE_LEAN = 0;                                  // how far a tree out by the edge of the frame leans outward (radians): set by the hill
+function applyPitch(){ const q = pitchOf(); SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); VMAX = q.v; TREE_LEAN = q.lean * Math.PI / 180; }
 applyPitch();
 const THUMB_A = 0.30;   // how far a held thumb turns your head (rad)
 const GRAV   = 9.0;     // what decides whether the snow has fallen away from you
@@ -1443,7 +1453,7 @@ function update(dt){
      hands you back to the hill. (It used to steer every hill toward its own
      fixed speed, which meant that after anything slowed you, you waited.) */
   if(!S.air){
-    const pull = sl => 9.81 * sl / (1 + sl*sl) - 0.75;             // along the map, less the drag of the snow itself
+    const pull = sl => 9.81 * sl / (1 + sl*sl) - 1.2;              // along the map, less the drag of the snow itself (deep snow: about twice a groomed run's)
     const sl = -(surfDz(S.x, S.z)*Math.cos(S.yaw) + surfDx(S.x, S.z)*Math.sin(S.yaw));
     const sy = Math.sin(S.yaw), air = pull(TANS) / (VMAX*VMAX);
     const edge = 0.24*sy*sy + 0.20*Math.abs(S.turn);
