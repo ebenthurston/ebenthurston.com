@@ -2974,7 +2974,7 @@ function rigSetup(){
   const bank = clamp(S.turn*0.40, -.30, .30);
   rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
           bank,                                                 // and the board rolls onto its edge
-          tip: 0.20 * e, flat: false, tuck: 0.15 * e,
+          tip: 0.20 * e, flat: false, bc: 0, tuck: 0.15 * e,
           /* Deep snow, not hardpack: you ride it sat back, the tail sunk and
              the nose planing up out of it — more the faster you go. */
           float: (0.17 + 0.06 * clamp(S.v / 20, 0, 1)) * (1 - e),
@@ -2991,7 +2991,7 @@ function rigPt(f, r, h){
 }
 // Board frame: a metres toward the nose, b metres toward its right edge, u metres above the deck.
 const RIG_PIV = 0.52;                     // where the deck crosses the snow line: a hand ahead of the front foot, which is under
-const deckH = (a, b, u) => u - b*rig.bank + (a - 0.1)*rig.tip + (a - RIG_PIV)*rig.float;      // height of a deck point over the snow
+const deckH = (a, b, u) => u - (b - rig.bc)*rig.bank + (a - 0.1)*rig.tip + (a - RIG_PIV)*rig.float;      // height of a deck point over the snow (rig.bc: the centreline it rolls about — a ski rolls about its own)
 function deckPt(a, b, u){
   const f = a*rig.cs - b*rig.sn, rr = a*rig.sn + b*rig.cs;
   return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, deckH(a, b, u));
@@ -3036,8 +3036,11 @@ function boardGeom(){
   return { F0, TIP, WIDE, hw, m: [2, 0.62], rocker: 0.05 };
 }
 function skiGeom(side){
-  const turn = clamp(S.turn * 2, -1, 1);
-  const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.94, WIDE = TIP - 0.27;
+  /* Side by side and they stay there. (The inside ski used to slide ahead in
+     a turn, as it does a little in life: drawn, it was a ski shuttling back
+     and forth at the bottom of the frame. Same rule as the board — the kit
+     holds still, and only the cut in the snow moves.) */
+  const b0 = side * 0.135, F0 = RIG_FOOT, TIP = F0 + 0.94, WIDE = TIP - 0.27;
   // 112 mm under the boot, a 140 mm shovel a quarter of a metre back from the tip, then a tapered tip with a blunt round end
   const hw = a => { const x = clamp((a - F0 - 0.12) / (WIDE - F0 - 0.12), 0, 1); return 0.056 + 0.014 * x*x; };
   return { b0, F0, TIP, WIDE, hw, m: [2.7, 0.52], rocker: 0.08 };
@@ -3058,11 +3061,11 @@ function boardDecks(){
   if(ride === 'skis'){
     return [-1, 1].map(side => {
       const G = skiGeom(side);
-      return { b0: G.b0, tip: G.TIP, slim: true, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, G.b0, G.m) };
+      return { b0: G.b0, tip: G.TIP, wide: G.WIDE, slim: true, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, G.b0, G.m) };
     });
   }
   const G = boardGeom();
-  return [{ b0: 0, tip: G.TIP, slim: false, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, 0, G.m) }];
+  return [{ b0: 0, tip: G.TIP, wide: G.WIDE, slim: false, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, 0, G.m) }];
 }
 const railA = tip => { const A = []; for(let a = 0.10; a <= tip - 0.04; a += 0.035) A.push(a); return A; };
 const railTaper = (a, tip) => { const x = clamp((tip - 0.10 - a) / 0.42, 0, 1); return x*x*(3 - 2*x); };   // most at the foot, none by the nose: that floats
@@ -3118,7 +3121,10 @@ function drawBoardShadow(){
        beyond it — and the outline alone then left the far end of the shadow
        standing off from the board as a loose patch. */
     const n = D.ring.length >> 1, Rr = D.ring.slice(0, n), Ll = D.ring.slice(n).reverse(), M = 4;
-    const tall = (a, u) => NOSE_SHADE * Math.max(0, (a - RIG_PIV)*rig.float + (a - 0.1)*rig.tip + u);     // the nose's own lift: not the roll of the board
+    // the nose's own lift: not the roll of the board. (A ski is long: counted from the boot its whole length threw a stripe
+    // that filled the gap to the other ski. Its shadow is its tip's, from the shovel forward, as the board's is its nose's.)
+    const from = RIG_PIV + (D.slim ? 0.25 : 0);
+    const tall = (a, u) => NOSE_SHADE * Math.max(0, (a - from)*rig.float + (a - 0.1)*rig.tip + u);
     const cast = (a, b, u) => { const h = tall(a, u); return rigPt(a*rig.cs - b*rig.sn + sf*h, a*rig.sn + b*rig.cs + sr*h, 0); };
     let prev = null, prevTall = 0;
     for(let i=0;i<n;i++){
@@ -3173,7 +3179,7 @@ function railDitch(D){
        down the board toward your foot. The board itself does not move to
        show this — only the place the line starts does. */
     const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
-    const a0 = Math.min(D.tip - 0.12, RIG_PIV + lerp(0.27, D.slim ? 0.07 : 0.11, sm(dig / 0.6)));
+    const a0 = Math.min(D.tip - 0.12, RIG_PIV + lerp(D.slim ? D.wide - RIG_PIV - 0.04 : 0.27, D.slim ? 0.07 : 0.11, sm(dig / 0.6)));     // (a ski's widest point is its shovel, a long way up)
     /* And from there the cut's outer edge is what the edge has LEFT BEHIND:
        the track of that one point through the snow, which is a straight line
        running back the way you came — not a line fixed to the board. You are
@@ -3477,13 +3483,25 @@ function drawSnowboard(){
 }
 
 /* Fat powder skis: the tips running out ahead of you, a boot and a shin on
-   each. The inside ski leads in a turn. */
+   each. */
 function drawSkis(){
+  /* Same snow physics as the board, twice. Each ski rolls onto its edge
+     about its OWN centreline (they were rolled as one plank about the line
+     between them, so in a turn one ski hung in the air and the other was
+     buried), and both go onto the same edge, as skis do. The cuts in the
+     snow go down first, for both, and the skis and legs over them: one
+     ski's cut runs back between the two and must pass under the other. */
+  const decks = boardDecks();
+  [-1, 1].forEach((side, n) => {
+    const { b0, TIP, WIDE, hw, m: NM } = skiGeom(side);
+    rig.bc = b0;
+    deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.016, 0.03, b0 + 0.010, du, NM));
+    railDitch(decks[n]);
+    railSpray(decks[n]);
+  });
   for(const side of [-1, 1]){
     const { b0, F0, TIP, WIDE, hw, m: NM, rocker } = skiGeom(side);
-    deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.016, 0.03, b0 + 0.010, du, NM));
-    railDitch(boardDecks()[side < 0 ? 0 : 1]);
-    railSpray(boardDecks()[side < 0 ? 0 : 1]);
+    rig.bc = b0;
     const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, rocker);
     const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
     const D = deckOf();
@@ -3497,6 +3515,7 @@ function drawSkis(){
     const a0 = F0 - 0.07, f0 = a0*rig.cs - b0*rig.sn, r0 = a0*rig.sn + b0*rig.cs;
     limb([[f0, r0, 0.18, 0.150], [0.12, r0*0.8, 0.44, 0.182], [0.0, r0*0.6, 0.62, 0.21]], '#2b333e');
   }
+  rig.bc = 0;
 }
 
 function drawVignette(){
