@@ -2433,7 +2433,95 @@ function drawDrift(){
 }
 
 const VALLEY_K = 11;
+/* The far ranges, as mountains rather than a wavy line.
+   Each is worked out once per run, as a skyline over compass bearing — they
+   stand at infinity, so all they ever do is slide sideways as you turn, and
+   points fixed to the mountain slide with it (sampling the skyline at fixed
+   places on the SCREEN made every sharp summit flicker as it passed between
+   samples).
+   The skyline: a broad swell that decides where the big massifs and the low
+   passes are, and on it ridged noise — creased where it peaks — so summits
+   come to points and flanks hang concave between them, the way rock does and
+   rolling hills do not. The far range is nearly all of that; the near one,
+   wooded foothills, mostly swell.
+   The faces: every summit and every col sends a line down the mountain — a
+   ridge off the summit, a gully off the col — leaning a little, never
+   straight. Between a summit's ridge and the gully to its right is a face
+   turned from the sun; between a gully and the next summit's ridge, one
+   turned to it. And on the bigger faces a spur or two: a rib catching the
+   light on a shaded face, or throwing a sliver of shade across a lit one. */
+const RG_DA = 0.005, RG_AZ = 2.45, RG_N = Math.round(2 * RG_AZ / RG_DA) + 1;
+let RG = null, RG_SEED = -1;
+function buildRanges(){
+  RG = []; RG_SEED = SEED;
+  for(let layer=0; layer<3; layer++){
+    const fr = [2.6, 4.7, 8.3][layer], ridged = [0.66, 0.46, 0.20][layer], sharp = [1.25, 1.15, 1.05][layer], y0 = layer*4.5;
+    const h = new Float32Array(RG_N);
+    const rdg = (x, sd) => 1 - Math.abs(2*vnoise(x, y0, sd) - 1);
+    let mx = 0;
+    for(let k=0;k<RG_N;k++){
+      const u = (-RG_AZ + k*RG_DA) * fr + layer*17.3;
+      const broad = vnoise(u, y0, 21+layer);
+      const v = (1 - ridged) * (0.72*broad + 0.28*vnoise(u*3.1, y0, 41+layer))
+              + ridged * (0.30 + 0.70*broad) * (0.60*rdg(u*1.7 + 3.3, 51+layer) + 0.27*rdg(u*4.1, 61+layer) + 0.13*rdg(u*9.3, 71+layer));
+      h[k] = Math.pow(v, sharp); if(h[k] > mx) mx = h[k];
+    }
+    for(let k=0;k<RG_N;k++) h[k] /= mx;
+    const azOf = k => -RG_AZ + k*RG_DA;
+    const hAt = az => { const x = clamp((az + RG_AZ) / RG_DA, 0, RG_N - 1.001), i = Math.floor(x); return h[i] + (h[i+1] - h[i]) * (x - i); };
+    // summits and cols: every turn of the skyline, less the ones too small to be a mountain
+    let ext = [0];
+    for(let k=1;k<RG_N-1;k++) if((h[k] > h[k-1] && h[k] >= h[k+1]) || (h[k] < h[k-1] && h[k] <= h[k+1])) ext.push(k);
+    ext.push(RG_N - 1);
+    const thr = [0.085, 0.075, 0.07][layer];
+    for(;;){
+      let bi = -1, bd = thr;
+      for(let n=1;n<ext.length-2;n++){ const d = Math.abs(h[ext[n]] - h[ext[n+1]]); if(d < bd){ bd = d; bi = n; } }
+      if(bi < 0) break;
+      ext.splice(bi, 2);
+    }
+    // the line each one sends down the mountain
+    const R = dice(4000 + layer*911 + (SEED % 9973));
+    const lines = ext.map((k, n) => {
+      const span = (ext[Math.min(ext.length-1, n+1)] - ext[Math.max(0, n-1)]) * RG_DA * 0.5;
+      const lean = (0.04 + 0.34*R()) * span, out = [];
+      for(const t of [0.14, 0.30, 0.50, 0.74, 1]){
+        const az = azOf(k) + lean*t + (R() - .5) * span * 0.13 * (1 - t*0.5);
+        out.push(az, Math.max(0, Math.min(h[k] * Math.pow(1 - t, 1.1), hAt(az) - 0.02)));
+      }
+      return out;
+    });
+    const lit = [], shade = [], spurL = [], spurS = [];
+    for(let n=0;n<ext.length-1;n++){
+      const ka = ext[n], kb = ext[n+1], sun = h[kb] > h[ka];       // climbing to the right: turned to the sun
+      const pts = [];
+      for(let k=ka;k<kb;k+=2) pts.push(azOf(k), h[k]);
+      pts.push(azOf(kb), h[kb]);
+      const lb = lines[n+1], la = lines[n];
+      for(let q=0;q<lb.length;q+=2) pts.push(lb[q], lb[q+1]);
+      for(let q=la.length-2;q>=0;q-=2) pts.push(la[q], la[q+1]);
+      (sun ? lit : shade).push({ a0: azOf(ka) - 0.2, a1: azOf(kb) + 0.2, pts });
+      // spurs, on a face big enough to carry one
+      const dh = Math.abs(h[kb] - h[ka]), wide = (kb - ka) * RG_DA;
+      const ns = dh > 0.34 && kb - ka > 26 ? 2 : dh > 0.15 && kb - ka > 12 ? 1 : 0;
+      for(let m=0;m<ns;m++){
+        const km = Math.round(ka + (kb - ka) * (ns === 2 ? 0.22 + 0.5*m + 0.14*R() : 0.30 + 0.4*R()));
+        const top = h[km] - 0.02, len = top * (0.40 + 0.30*R()), lean = wide * (0.10 + 0.30*R()), w = wide * (0.07 + 0.07*R()) * (sun ? 1 : -1);
+        const dn = [], up = [];
+        for(let q=0;q<=5;q++){
+          const t = q/5, az = azOf(km) + lean*t + (q && q < 5 ? (R() - .5) * wide * 0.05 : 0), hh = top - len*t;
+          const az2 = az + w * Math.pow(Math.sin(Math.PI * t), 0.8) * (0.7 + 0.5*t);
+          dn.push(az, Math.max(0, Math.min(hh, hAt(az) - 0.02)));
+          up.unshift(az2, Math.max(0, Math.min(hh, hAt(az2) - 0.02)));
+        }
+        (sun ? spurS : spurL).push({ a0: azOf(km) - 0.3, a1: azOf(km) + 0.3, pts: dn.concat(up) });
+      }
+    }
+    RG.push({ h, lit, shade, spurL, spurS });
+  }
+}
 function drawRidges(){
+  if(!RG || RG_SEED !== SEED) buildRanges();
   // Peaks live at infinity, so they only pan with yaw: walk screen x, invert to
   // a world azimuth, and read the skyline off a noise field of that azimuth.
   // Three ranges, each paler than the one in front and fading into haze at its
@@ -2456,41 +2544,46 @@ function drawRidges(){
        until the high peaks are leaving the frame and the passes between them
        still show sky. */
     const lift = Math.min((SLOPE * 180 / Math.PI - 20) * VALLEY_K, Math.max(50, 0.34 * H - 105));
-    const amp  = [104, 64, 34][layer], base0 = [30, 12, 3][layer], base = base0 + lift, fr = [2.6, 4.7, 8.3][layer];
+    const amp  = [104, 64, 34][layer], base0 = [30, 12, 3][layer], base = base0 + lift;
     const top  = [[150,174,214],[128,156,203],[112,142,192]][layer];
     const g = ctx.createLinearGradient(0, cam.skyMed - base - amp, 0, cam.skyMed + 8);
     // a range fades into haze at its foot over its own height; what the lift adds below that is the valley, and it is all haze
     const hz = [.85,.72,.58][layer];
     g.addColorStop(0, rgb(top)); g.addColorStop((amp + base0 + 8) / (amp + base + 8), rgb(mix3(top, [226,230,238], hz)));
     g.addColorStop(1, rgb(mix3(top, [226,230,238], Math.min(.93, hz + .12 * clamp(lift / 80, 0, 1)))));
+    const L = RG[layer];
+    const X = az => W/2 + F * Math.tan(clamp(az - cam.yaw, -1.42, 1.42));
+    const Yh = h => cam.skyMed - base - amp * (0.25 + 0.75*h);
+    const k0 = clamp(Math.floor((cam.yaw - 1.36 + RG_AZ) / RG_DA), 0, RG_N - 1), k1 = clamp(Math.ceil((cam.yaw + 1.36 + RG_AZ) / RG_DA), 0, RG_N - 1);
     ctx.fillStyle = g;
     ctx.beginPath();
     // Fill all the way down: a polygon ending at a fixed height paints a hard
     // horizontal edge across the frame wherever the snow line dips below it.
-    ctx.moveTo(-320, H + 340);
-    const ys = [];
-    for(let sx = -320; sx <= W+320; sx += 12){
-      const u = (Math.atan2(sx - W/2, F) + cam.yaw) * fr + layer*17.3;
-      const hgt = base + amp * (0.30 + 0.70*(0.72*vnoise(u, layer*4.5, 21+layer) + 0.28*vnoise(u*3.1, layer*4.5, 41+layer)));
-      ys.push(cam.skyMed - hgt);
-      ctx.lineTo(sx, cam.skyMed - hgt);
-    }
-    ctx.lineTo(W+320, H + 340);
+    ctx.moveTo(X(-RG_AZ + k0*RG_DA), H + 340);
+    for(let k=k0;k<=k1;k++) ctx.lineTo(X(-RG_AZ + k*RG_DA), Yh(L.h[k]));
+    ctx.lineTo(X(-RG_AZ + k1*RG_DA), H + 340);
     ctx.closePath(); ctx.fill();
-    /* Faces. The sun is off to the left, so a flank that climbs to the right
-       is turned toward it and one that falls away to the right is in its own
-       shade. Each gets a facet hanging under the ridgeline, deepest where the
-       flank is steepest — the difference between a range and a paper cutout. */
-    for(const [sign, col] of [[1, `rgba(250,244,236,${[.36,.26,.17][layer]})`], [-1, `rgba(64,92,150,${[.22,.15,.09][layer]})`]]){
-      ctx.fillStyle = col;
+    /* Faces. The sun is off to the left: the face of a peak on that side of
+       its ridge is lit, the other is in its own shade, and the line between
+       them is the ridge itself coming down off the summit toward you. Both
+       thin out toward the foot, where the haze has the mountain anyway. */
+    const y1 = Yh(1), y0 = Yh(0.06);
+    const grad = (c, a) => { const q = ctx.createLinearGradient(0, y1, 0, y0); q.addColorStop(0, `rgba(${c},${a})`); q.addColorStop(.55, `rgba(${c},${a*.62})`); q.addColorStop(1, `rgba(${c},0)`); return q; };
+    const lo = cam.yaw - 1.38, hi = cam.yaw + 1.38;
+    const path = list => {
       ctx.beginPath();
-      for(let n=0;n<ys.length;n++) n ? ctx.lineTo(-320 + n*12, ys[n]) : ctx.moveTo(-320, ys[0]);
-      for(let n=ys.length-1;n>=0;n--){
-        const slope = (ys[Math.max(0, n-2)] - ys[Math.min(ys.length-1, n+2)]) / 48;       // > 0: climbing to the right
-        ctx.lineTo(-320 + n*12 + sign*5, ys[n] + amp * 0.62 * clamp(sign * slope * 2.6, 0, 1));
+      for(const f of list){
+        if(f.a1 < lo || f.a0 > hi) continue;
+        const P = f.pts;
+        ctx.moveTo(X(P[0]), Yh(P[1]));
+        for(let n=2;n<P.length;n+=2) ctx.lineTo(X(P[n]), Yh(P[n+1]));
+        ctx.closePath();
       }
-      ctx.closePath(); ctx.fill();
-    }
+    };
+    path(L.lit);   ctx.fillStyle = grad('255,246,234', [.58,.40,.24][layer]); ctx.fill();
+    path(L.shade); ctx.fillStyle = grad('58,86,148',   [.36,.25,.15][layer]); ctx.fill();
+    path(L.spurL); ctx.fillStyle = grad('255,246,234', [.34,.24,.14][layer]); ctx.fill();
+    path(L.spurS); ctx.fillStyle = grad('58,86,148',   [.26,.18,.10][layer]); ctx.fill();
   }
   /* Far haze, kept weak and wide: a strong band paints a hard edge clean across
      the frame, the eye takes it for the snow surface, and every tree beyond it
