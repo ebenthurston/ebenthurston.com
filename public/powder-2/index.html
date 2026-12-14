@@ -3016,11 +3016,37 @@ function deckShade(outline){
      the lip — and on the rail that is dug in, the snow comes over the edge
        and onto the deck, churning as it goes.
    All of it fades out as the board leaves the ground. */
-function deckRing(aTail, aWide, aTip, hw, rocker, b0){
+/* The nose in plan. Powder shapes: the board and the skis are both widest
+   well back from the tip and draw in from there over a long nose to a soft
+   point — not a half-circle stuck on the end of a plank. `m` is [p, e], the
+   curve (1 - x^p)^e: [2, .5] is a half-ellipse; a bigger e draws it to more
+   of a point (a board's spooned nose), a bigger p keeps it full and blunt
+   out near the end (a ski's shovel). The rails come into the
+   wide point still spreading, and the nose carries that spread on a little
+   way before it turns in, so there is no corner where rail meets nose. */
+const NOSE_N = 14;
+function noseW(a, aWide, aTip, hw, m){
+  if(a <= aWide) return hw(a);
+  const L = aTip - aWide, x = Math.min(1, (a - aWide) / L), k = (hw(aWide) - hw(aWide - 0.02)) / 0.02;
+  return hw(aWide) * Math.pow(1 - Math.pow(x, m[0]), m[1]) + k * L * x * (1 - x) * (1 - x);
+}
+function boardGeom(){
+  const F0 = RIG_FOOT, TIP = F0 + 0.67, WIDE = F0 + 0.35;       // a long, wide nose ahead of the binding; narrower back by the foot (taper)
+  const hw = a => 0.124 + 0.033 * clamp(a/WIDE, 0, 1)**2;
+  return { F0, TIP, WIDE, hw, m: [2, 0.62], rocker: 0.05 };
+}
+function skiGeom(side){
+  const turn = clamp(S.turn * 2, -1, 1);
+  const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.94, WIDE = TIP - 0.27;
+  // 112 mm under the boot, a 140 mm shovel a quarter of a metre back from the tip, then a tapered tip with a blunt round end
+  const hw = a => { const x = clamp((a - F0 - 0.12) / (WIDE - F0 - 0.12), 0, 1); return 0.056 + 0.014 * x*x; };
+  return { b0, F0, TIP, WIDE, hw, m: [2.7, 0.52], rocker: 0.08 };
+}
+function deckRing(aTail, aWide, aTip, hw, rocker, b0, m){
   const R = [], Lf = [];
-  for(let a = aTail; a < aWide - 1e-6; a += 0.1){ const w = hw(a); R.push([a, b0 + w, 0]); Lf.push([a, b0 - w, 0]); }
-  for(let k=0;k<=9;k++){
-    const t = k/9 * Math.PI/2, a = aWide + (aTip - aWide)*Math.sin(t), w = hw(aWide)*Math.cos(t), u = rocker*Math.sin(t)**2;
+  for(let a = aTail; a < aWide - 1e-6; a += 0.05){ const w = hw(a); R.push([a, b0 + w, 0]); Lf.push([a, b0 - w, 0]); }
+  for(let k=0;k<=NOSE_N;k++){
+    const x = Math.sin(k/NOSE_N * Math.PI/2), a = aWide + (aTip - aWide)*x, w = noseW(a, aWide, aTip, hw, m), u = rocker*x*x;
     R.push([a, b0 + w, u]); Lf.push([a, b0 - w, u]);
   }
   return R.concat(Lf.reverse());
@@ -3028,16 +3054,15 @@ function deckRing(aTail, aWide, aTip, hw, rocker, b0){
 /* The decks as the sun sees them: an outline each, and what the edges need.
    Shared by the shadow (drawn with the trees', see drawBoardShadow) and the board itself. */
 function boardDecks(){
+  // (hw here is the whole outline's half-width, nose and all: what the edges are)
   if(ride === 'skis'){
-    const turn = clamp(S.turn * 2, -1, 1);
     return [-1, 1].map(side => {
-      const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, tip = F0 + 0.92;
-      return { b0, tip, slim: true, hw: () => 0.060, ring: deckRing(-0.2, tip - 0.2, tip, () => 0.060, 0.07, b0) };
+      const G = skiGeom(side);
+      return { b0: G.b0, tip: G.TIP, slim: true, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, G.b0, G.m) };
     });
   }
-  const F0 = RIG_FOOT, tip = F0 + 0.64, WIDE = F0 + 0.40;
-  const hw = a => 0.127 + 0.021 * clamp(a/WIDE, 0, 1)**2;
-  return [{ b0: 0, tip, slim: false, hw, ring: deckRing(-0.2, WIDE, tip, hw, 0.05, 0) }];
+  const G = boardGeom();
+  return [{ b0: 0, tip: G.TIP, slim: false, hw: a => noseW(a, G.WIDE, G.TIP, G.hw, G.m), ring: deckRing(-0.2, G.WIDE, G.TIP, G.hw, G.rocker, 0, G.m) }];
 }
 const railA = tip => { const A = []; for(let a = 0.10; a <= tip - 0.04; a += 0.035) A.push(a); return A; };
 const railTaper = (a, tip) => { const x = clamp((tip - 0.10 - a) / 0.42, 0, 1); return x*x*(3 - 2*x); };   // most at the foot, none by the nose: that floats
@@ -3204,11 +3229,11 @@ function poly(pts, fill, stroke, lw){
 }
 // A deck seen from above: straight sides out to its widest point, then a round,
 // rockered nose. b0 puts it off to one side (skis); du lifts or sinks all of it.
-function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du){
+function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du, m){
   const R = [], Lf = [];
-  for(let a = aTail; a < aWide - 1e-6; a += 0.1){ const w = hw(a); R.push(deckPt(a, b0 + w, du)); Lf.push(deckPt(a, b0 - w, du)); }
-  for(let k=0;k<=9;k++){
-    const t = k/9 * Math.PI/2, a = aWide + (aTip - aWide)*Math.sin(t), w = hw(aWide)*Math.cos(t), u = du + rocker*Math.sin(t)**2;
+  for(let a = aTail; a < aWide - 1e-6; a += 0.05){ const w = hw(a); R.push(deckPt(a, b0 + w, du)); Lf.push(deckPt(a, b0 - w, du)); }
+  for(let k=0;k<=NOSE_N;k++){
+    const x = Math.sin(k/NOSE_N * Math.PI/2), a = aWide + (aTip - aWide)*x, w = noseW(a, aWide, aTip, hw, m), u = du + rocker*x*x;
     R.push(deckPt(a, b0 + w, u)); Lf.push(deckPt(a, b0 - w, u));
   }
   return R.concat(Lf.reverse());
@@ -3376,16 +3401,15 @@ function drawBoard(){ rigSetup(); S.rails = []; ride === 'skis' ? drawSkis() : d
 
 function drawSnowboard(){
   const s = stance === 'goofy' ? -1 : 1;                // regular: left foot forward, toes to the right
-  const F0 = RIG_FOOT, TIP = F0 + 0.64, WIDE = F0 + 0.40;      // a long nose ahead of the binding
-  const hw = a => 0.127 + 0.021 * clamp(a/WIDE, 0, 1)**2;
-  deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du));          // in the air: its shade, left behind on the snow
+  const { F0, TIP, WIDE, hw, m: NM } = boardGeom();           // a powder shape: see boardGeom
+  deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du, NM));          // in the air: its shade, left behind on the snow
   railDitch(boardDecks()[0]);
   railSpray(boardDecks()[0]);
   const D = deckOf();
   const t0 = deckPt(F0 - 0.1, 0, 0), t1 = deckPt(TIP, 0, 0.05);
   const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
   g.addColorStop(0, D.base[0]); g.addColorStop(.55, D.base[1]); g.addColorStop(1, D.base[2]);
-  const out = deckOutline(-0.2, WIDE, TIP, hw, 0.05, 0, 0);
+  const out = deckOutline(-0.2, WIDE, TIP, hw, 0.05, 0, 0, NM);
   poly(out, g);
   {
     const lift = a => a > WIDE ? 0.05 * ((a - WIDE)/(TIP - WIDE))**2 : 0;       // the art follows the rocker
@@ -3418,11 +3442,12 @@ function drawSnowboard(){
   }
 
   /* The front foot. Boot frame: p metres from heel toward toe, q metres across
-     the foot toward the nose. The binding is turned a little toward the nose,
-     as front bindings are. Sized to sit inside the deck's edges: no overhang.
+     the foot toward the nose. The binding is turned well toward the nose —
+     getting on for 45 degrees, which is how Eben sets his front foot (most
+     ride it squarer). Sized to sit inside the deck's edges: no overhang.
      Black boot, black binding — the edges carry a thin light line so the
      shapes still read against each other. */
-  const BS = 0.74, BA = 0.26, sb = Math.sin(BA), cb = Math.cos(BA);
+  const BS = 0.74, BA = 0.68, sb = Math.sin(BA), cb = Math.cos(BA);
   const bootAB = (pp, q) => [F0 + BS*(pp*sb + q*cb), s*BS*(pp*cb - q*sb)];
   const bootPt = (pp, q, u) => { const [a, b] = bootAB(pp, q); return deckPt(a, b, u); };
   const plate = [];                                                              // the binding's baseplate: a rounded tray a little bigger than the sole
@@ -3454,18 +3479,16 @@ function drawSnowboard(){
 /* Fat powder skis: the tips running out ahead of you, a boot and a shin on
    each. The inside ski leads in a turn. */
 function drawSkis(){
-  const turn = clamp(S.turn * 2, -1, 1);
-  const hw = () => 0.060;
   for(const side of [-1, 1]){
-    const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.92;
-    deckShade(du => deckOutline(-0.2, TIP - 0.2, TIP, () => 0.076, 0.03, b0 + 0.010, du));
+    const { b0, F0, TIP, WIDE, hw, m: NM, rocker } = skiGeom(side);
+    deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.016, 0.03, b0 + 0.010, du, NM));
     railDitch(boardDecks()[side < 0 ? 0 : 1]);
     railSpray(boardDecks()[side < 0 ? 0 : 1]);
-    const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, 0.07);
+    const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, rocker);
     const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
     const D = deckOf();
     g.addColorStop(0, D.base[0]); g.addColorStop(.6, D.base[1]); g.addColorStop(1, D.base[2]);
-    poly(deckOutline(-0.2, TIP - 0.2, TIP, hw, 0.07, b0, 0), g, D.edge, 1.4);
+    poly(deckOutline(-0.2, WIDE, TIP, hw, rocker, b0, 0, NM), g, D.edge, 1.4);
     const skPt = (pp, q, u) => deckPt(F0 + pp, b0 + q, u);
     const SO = { p0: -0.140, p1: 0.165, pb: 0.080, pr: 0.040, wHeel: 0.044, wBall: 0.051, hToe: 0.090, rise: 0.55, round: 0.060, base: 0.014, c0: [8,10,13], c1: [58,66,76] };
     const boot = bootLoft(skPt, SO);
