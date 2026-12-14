@@ -442,23 +442,65 @@ const R1A = 4.2, R1K = 0.0419, R2A = 0.95, R2K = 0.1013;
 let ROLL = 1, SHELF = 1, TREE_BASE = 0.07, TREE_LO = 0.40, TREE_TOP = 0.73, CLEAR_D = 58, CLEAR_J = 40, DROP_P = 0.46;   // by hill: see PITCHES
 const X1A = 2.3, X1KX = 0.030, X1KZ = 0.011;
 const X2A = 0.9, X2KX = 0.081, X2KZ = 0.026;
+/* The bowl is a bowl: a scoop, not a trough. (Its first cut had two walls
+   running dead straight down the hill, and that is a gully.)
+   The hill is a chain of them, each about 480 m from rim to rim. You come
+   over a rim through a throat a hundred metres wide; below it the floor
+   opens out to three hundred, the walls curving away round you on both
+   hands; and then they come back in, wrapping round to the next throat —
+   so from anywhere inside, the walls ahead are turned to face you, and the
+   bottom of the bowl is a notch in them with the valley through it.
+   It is scooped down the fall line as well: steepest just under the rim,
+   easing toward the bottom, and rolling over the next rim into the next one
+   (28° at its gentlest, 37° under a rim).
+   The walls themselves are one smooth curve up from the floor — gently,
+   then steeply, then easing onto a rim. Nothing to hit, and nothing that
+   stops you: a wall only costs you speed as you climb it and bends your
+   line back down (see update). The other hill has none of this.
+     BW_H — how high a wall's rim stands above the floor (m)
+     BW_L — how far a wall runs out from the floor's edge to its rim (m)
+     BW_P — rim to rim, down the hill (m);  BW_S — how much the pitch swings */
+let BOWL = false;
+const BW_H = 70, BW_L = 150, BW_P = 480, BW_Z0 = 16, BW_S = 0.085, BW_K = 2 * Math.PI / BW_P;
+const bowlMid   = z => 28 * Math.sin(z * 0.0031) * ((SEED | 0) & 1 ? 1 : -1);
+const bowlMidD  = z => 28 * 0.0031 * Math.cos(z * 0.0031) * ((SEED | 0) & 1 ? 1 : -1);
+const bowlHalf  = z => 102.5 - 47.5 * Math.cos((z + BW_Z0) * BW_K);            // 55 m at a throat, 150 m at the widest
+const bowlHalfD = z => 47.5 * BW_K * Math.sin((z + BW_Z0) * BW_K);
+function bowlOut(x, z){                              // metres up the wall from the floor's edge; <= 0 on the floor
+  return BOWL ? Math.abs(x - bowlMid(z)) - bowlHalf(z) : -1e9;
+}
+function bowlY(x, z){
+  if(!BOWL) return 0;
+  const t = bowlOut(x, z) / BW_L;
+  return (t <= 0 ? 0 : t >= 1 ? BW_H : BW_H * t*t*(3 - 2*t)) - BW_S / BW_K * Math.sin((z + BW_Z0) * BW_K - 0.63);
+}
+function bowlDx(x, z){
+  const t = bowlOut(x, z) / BW_L;
+  return t <= 0 || t >= 1 ? 0 : (x > bowlMid(z) ? 1 : -1) * BW_H * 6*t*(1 - t) / BW_L;
+}
+function bowlDz(x, z){
+  if(!BOWL) return 0;
+  const t = bowlOut(x, z) / BW_L, long = -BW_S * Math.cos((z + BW_Z0) * BW_K - 0.63);
+  if(t <= 0 || t >= 1) return long;
+  return long + BW_H * 6*t*(1 - t) / BW_L * (-(x > bowlMid(z) ? 1 : -1) * bowlMidD(z) - bowlHalfD(z));
+}
 function surfY(x, z){                               // world height of the snow
   const f = featNear(x, z);
-  return -z*TANS + ROLL * (R1A*Math.sin(z*R1K) + R2A*Math.sin(z*R2K + 1.7))
+  return -z*TANS + bowlY(x, z) + ROLL * (R1A*Math.sin(z*R1K) + R2A*Math.sin(z*R2K + 1.7))
        + X1A*Math.sin(x*X1KX + z*X1KZ + 0.9)
        + X2A*Math.sin(x*X2KX - z*X2KZ + 3.4)
        + (f ? featW(f, x) * featP(f, featU(f, x, z)) : 0);
 }
 function surfDz(x, z){                              // dy/dz — negative going downhill
   const f = featNear(x, z);
-  return -TANS + ROLL * (R1A*R1K*Math.cos(z*R1K) + R2A*R2K*Math.cos(z*R2K + 1.7))
+  return -TANS + bowlDz(x, z) + ROLL * (R1A*R1K*Math.cos(z*R1K) + R2A*R2K*Math.cos(z*R2K + 1.7))
        + X1A*X1KZ*Math.cos(x*X1KX + z*X1KZ + 0.9)
        - X2A*X2KZ*Math.cos(x*X2KX - z*X2KZ + 3.4)
        + (f ? featW(f, x) * featPd(f, featU(f, x, z)) : 0);
 }
 function surfDx(x, z){                              // dy/dx — the cross-slope tilt
   const f = featNear(x, z);
-  return X1A*X1KX*Math.cos(x*X1KX + z*X1KZ + 0.9) + X2A*X2KX*Math.cos(x*X2KX - z*X2KZ + 3.4)
+  return X1A*X1KX*Math.cos(x*X1KX + z*X1KZ + 0.9) + X2A*X2KX*Math.cos(x*X2KX - z*X2KZ + 3.4) + bowlDx(x, z)
        + (f ? featDx(f, x, featU(f, x, z)) : 0);
 }
 
@@ -519,6 +561,8 @@ function featAt(ci, cj){
           x: featOff(cj) + ci*FX + hw + 1 + rnd(ci, cj, 35) * (FX - 2*hw - 2),
           z: cj*FZ + zLo + rnd(ci, cj, 36) * Math.max(2, zHi - zLo) };
   }
+  // in the bowl, the whole of it — shoulders and all — stands on the floor, clear of the walls
+  if(f && BOWL && Math.abs(f.x - bowlMid(f.z)) + f.hw + f.e + 5 > bowlHalf(f.z)) f = null;
   if(featCache.size > 6000) featCache.clear();
   featCache.set(key, f);
   return f;
@@ -608,7 +652,7 @@ function treeRaw(i, j){
      meadow over another two-fifths. Twice the first cut, and still easy — a
      rider steering a fifth of the time threads all of it. */
   const stand = clamp((dens - TREE_LO) / 0.26, 0, 1);
-  const p = (TREE_BASE + (TREE_TOP - TREE_BASE)*stand*stand) * open;
+  const p = (TREE_BASE + (TREE_TOP - TREE_BASE)*stand*stand) * open * (1 - 0.8 * clamp(bowlOut(i*SP, z0) / 70, 0, 1));   // (they thin out up a bowl's walls)
   if(rnd(i,j,1) >= p){
     if(rnd(i,j,11) < 0.022 * open) return rockAt(i, j, z0);
     return null;
@@ -675,6 +719,7 @@ function puffCell(ci, cj){
       const z = zs + k*gap, x = cx + lean*(k - (n-1)/2)*gap + A*Math.sin(6.2832 * k*gap / lam + ph);
       const f = featNear(x, z);
       if(f && featKeepsClear(f, x, z)) continue;             // not on a run-in, an edge or a landing
+      if(bowlOut(x, z) > -3) continue;                       // nor up a bowl's wall
       let ok = true;
       for(let m=0;m<4 && ok;m++){                            // nor inside a tree
         const t = treeAt(Math.floor(x/SP) + (m & 1), Math.floor(z/SP) + (m >> 1));
@@ -1420,7 +1465,7 @@ let VMAX     = 12;      // m/s over the map where the snow finally holds you, po
    `rows`:  metres from one row of them to the next — in the bowl, as close
             as a shelf, its cliff and a landing will pack. */
 const PITCHES = [
-  { id: 'bowl',  name: 'Bowl',  deg: 32, lean: 28, roll: 0.33, shelf: 0.64, trees: [0.035, 0.50, 0.42, 12], clear: [32, 26], drops: 0.80, rows: 104 },
+  { id: 'bowl',  name: 'Bowl',  deg: 32, lean: 28, roll: 0.33, shelf: 0.64, trees: [0.035, 0.50, 0.42, 12], clear: [32, 26], drops: 0.80, rows: 104, bowl: true },
   { id: 'trees', name: 'Trees', deg: 32, lean: 28, roll: 0.33, shelf: 0.64, trees: [0.50, 0.05, 0.90, 10], clear: [32, 26], drops: 0.46, rows: 130 } ];
 /* The snow. Along the slope a rider feels gravity g·sin(pitch), sliding
    friction μ·g·cos(pitch), and the drag of ploughing through powder, which
@@ -1439,7 +1484,7 @@ let SH_K = 1.2;                                     // metres of shadow per metr
 function applyPitch(){
   const q = pitchOf();
   SLOPE = q.deg * Math.PI / 180; TANS = Math.tan(SLOPE); TREE_LEAN = q.lean * Math.PI / 180;
-  ROLL = q.roll; SHELF = q.shelf; TREE_BASE = q.trees[0]; TREE_LO = q.trees[1]; TREE_TOP = q.trees[2]; SP = q.trees[3]; CLEAR_D = q.clear[0]; CLEAR_J = q.clear[1]; DROP_P = q.drops; FZ = q.rows;
+  ROLL = q.roll; SHELF = q.shelf; TREE_BASE = q.trees[0]; TREE_LO = q.trees[1]; TREE_TOP = q.trees[2]; SP = q.trees[3]; CLEAR_D = q.clear[0]; CLEAR_J = q.clear[1]; DROP_P = q.drops; FZ = q.rows; BOWL = !!q.bowl;
   featCache.clear(); fLi = fLj = 1e9;                  // the cliffs are a different size on a different hill
   // where the snow's drag meets gravity, straight down the mean pitch — as a speed over the map, which is what S.v is
   VMAX = Math.pow(9.81 * (Math.sin(SLOPE) - SNOW_MU * Math.cos(SLOPE)) / SNOW_K, 1 / SNOW_P) * Math.cos(SLOPE);
@@ -1495,6 +1540,18 @@ function update(dt){
   if(!S.air){
     S.yaw = clamp(S.yaw + S.turn*dt, -0.95, 0.95);
     S.yaw -= S.yaw * (1 - Math.exp(-dt * 0.28));
+    /* On a bowl's wall the hill falls away to one side of you, and that bends
+       your line back toward the floor — at g·(cross-slope)/speed, which is
+       simply what gravity does to anything crossing a bank. An edge holds
+       against it low on the wall, where it is gentle; higher up, and slower,
+       it wins, and you come round and run back down like the top of a turn
+       in a half-pipe. Nothing stops you and nothing is hit. */
+    const wdx = bowlDx(S.x, S.z);
+    /* (Past about 25° of wall the edge lets go faster than gravity alone would
+       have it: at the bare figure a rider leaning into the wall for a minute
+       crept up it, over the steepest part and out onto the rim.) */
+    if(wdx){ const aw = Math.abs(wdx);
+      S.yaw = clamp(S.yaw - 9.81 * wdx / Math.max(S.v, 5) * clamp((aw - 0.08) / 0.30, 0, 1) * (1 + 2.5 * clamp((aw - 0.42) / 0.16, 0, 1)) * dt, -0.95, 0.95); }
   }
 
   /* ── 3. speed: gravity, and what you do about it ─────────────────────────
@@ -2073,38 +2130,25 @@ for(let h=0;h<HAZE_LV;h++){
   for(let q=0;q<SNOW_LV;q++) snowCol[h].push(rgb(mix3(mix3(SNOW_SHADE, SNOW_LIT, q/(SNOW_LV-1)), HAZE, h/HAZE_LV)));
 }
 function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
-  /* The slope here, with the short rolls faded out at range: far off, one
-     sample spans a good part of a short roll, and reading it there gives
-     patches of tone that flicker instead of a hillside. */
-  const hf = f < 110 ? 1 : Math.max(0, 1 - (f - 110) / 260);
-  const a1 = wx*X1KX + wz*X1KZ + 0.9, a2 = wx*X2KX - wz*X2KZ + 3.4;
-  const c1 = Math.cos(a1), c2 = Math.cos(a2) * hf;
-  let dx = X1A*X1KX*c1 + X2A*X2KX*c2;
-  let dz = -TANS + ROLL * (R1A*R1K*Math.cos(wz*R1K) + hf*R2A*R2K*Math.cos(wz*R2K + 1.7))
-           + X1A*X1KZ*c1 - X2A*X2KZ*c2;
-  const ft = featNear(wx, wz);                       // a drift shades like any other slope
-  /* A cliff's mound is one plain sunlit white. It used to be shaded like any
-     slope, and since the tone is read in bands that travel with you, the blue
-     on its flanks slid about as you rode at it, like cloud blowing over. The
-     rocks and the rim mark the edge; the snow there says nothing. */
-  let plain = 0;
-  if(ft){
-    const u = featU(ft, wx, wz);
-    if(ft.drop){
-      const t = u < 0 ? clamp((u + ft.Lr) / (ft.Lr * 0.45), 0, 1) : 1 - clamp((u - F_FACE) / ft.Ls, 0, 1);
-      plain = featW(ft, wx) * t*t*(3 - 2*t);
-    } else { dx += featDx(ft, wx, u); dz += featW(ft, wx) * featPd(ft, u); }
-  }
-  let L = (-dx*SUNV[0] + SUNV[1] - dz*SUNV[2]) / Math.sqrt(1 + dx*dx + dz*dz);
+  /* The snow is lit as one even sunlit slope: the hill's mean pitch, and none
+     of its rolls, drifts, mounds or walls. It used to be shaded by the slope
+     at each spot — blue on whatever leaned away from the sun — and that tone
+     is read in rows that travel with you, far apart at range, so every patch
+     of shade crawled over the ground it belonged to as you rode: on the
+     cliffs' mounds first, then on a bowl's walls, then anywhere you looked
+     for it. The shape of the ground is carried by its outline, by what
+     stands on it and by the shadows that fall across it; its own shading is
+     gone everywhere. */
+  let L = (SUNV[1] + TANS*SUNV[2]) / Math.sqrt(1 + TANS*TANS);
   // wind-worked drifts close in, so the snow underfoot is not a blank sheet
-  if(f < 160) L += (vnoise(wx*0.19, wz*0.075, 31) - .5) * 0.15 * (1 - f/160);
-  if(f < 45)  L += (vnoise(wx*0.62, wz*0.24, 33) - .5) * 0.075 * (1 - f/45);
+  if(f < 160) L += (vnoise(wx*0.19, wz*0.075, 31) - .5) * 0.10 * (1 - f/160);
+  if(f < 45)  L += (vnoise(wx*0.62, wz*0.24, 33) - .5) * 0.05 * (1 - f/45);
   /* Sunlit snow is very nearly white wherever the sun reaches it at all, and
      turns blue quickly where it does not — so most of the range goes to the
      turn into shade, and only a little to how squarely a lit face is lit. */
   const u = clamp((L - 0.33) / 0.25, 0, 1);
   const lit = 0.60 * u*u*(3 - 2*u) + 0.40 * clamp((L - 0.40) / 0.30, 0, 1);
-  return lit + (0.94 - lit) * plain;
+  return lit;
 }
 let gv = null, gHalf = null;
 /* The snow's tone is painted small and enlarged. Painted at full size it was a
@@ -2380,15 +2424,15 @@ function drawSparkle(){
     const wgt = 0.30 + 0.70 * Math.max(0, toSun) ** 3;
     const p = screenOf({ cz, cx, cy: surfY(wx, wz) + 0.02 - cam.y });
     if(p.sx < -20 || p.sx > W+20 || p.sy < -20 || p.sy > H+20) continue;
-    const al = b * wgt * (1 - cz/R) * 1.15;
+    const al = b * wgt * (1 - cz/R) * (0.55 + 0.6*rnd(i,j,65));          // each grain its own brightness
     if(al < 0.06) continue;
-    const s = clamp(p.k * 0.022, 1, 2.6);
+    const s = clamp(p.k * (0.012 + 0.016*rnd(i,j,66)), 1, 2.4);
     ctx.globalAlpha = Math.min(1, al);
     ctx.fillRect(p.sx - s/2, p.sy - s/2, s, s);
-    if(b > 0.75 && s > 1.5){                          // the near bright ones flare
-      ctx.globalAlpha = Math.min(1, al) * 0.55;
-      ctx.fillRect(p.sx - s*2.2, p.sy - 0.4, s*4.4, 0.8);
-      ctx.fillRect(p.sx - 0.4, p.sy - s*2.2, 0.8, s*4.4);
+    if(b > 0.9 && s > 1.6){                           // only the nearest, brightest few flare, and not far
+      ctx.globalAlpha = Math.min(1, al) * 0.38;
+      ctx.fillRect(p.sx - s*1.6, p.sy - 0.4, s*3.2, 0.8);
+      ctx.fillRect(p.sx - 0.4, p.sy - s*1.6, 0.8, s*3.2);
     }
   }
   ctx.globalAlpha = 1;
@@ -2401,47 +2445,92 @@ function drawSparkle(){
    length or weight: most are short nicks, a few are long ridges that wander
    as they go. Some catch the light, some are only a shadow, some are both.
    They are fixed to the ground, so they are also what shows it going by. */
+/* What the wind leaves on the snow, close in. Faint, soft-edged, and of
+   several kinds, because a real surface is never one mark repeated:
+     a lee    — the shaded hollow behind a small drift: a soft blue sliver
+     a lee with its crest — the same, with the lit lip of the drift beside it
+     a crest  — the lit lip alone, white on white, barely there
+     ripples  — three to five short ones side by side, where the wind has
+                combed a patch
+     a scour  — a broad, very pale dish where it has taken the top off
+   They come in patches with bare snow between, lie mostly across the hill
+   (give or take the wind there), and every one has its own length, weight,
+   bend and strength. (They were hard-edged blue lens shapes at three times
+   this strength: stickers on the snow.) Each is a stamp of a soft-edged
+   shape made once, so the softness costs nothing. */
+let driftSp = null;
+function driftSprites(){
+  if(driftSp) return driftSp;
+  const lens = (col, bow) => {
+    const c = document.createElement('canvas'); c.width = 160; c.height = 48;
+    const g = c.getContext('2d'); g.fillStyle = col; g.globalAlpha = 0.15;
+    for(let n=0;n<8;n++){                                // the same sliver, smaller and smaller: dense at the heart, nothing at the rim
+      const k = 1 - n*0.105, hw = 76*k, th = 19*k, by = bow*9;
+      g.beginPath(); g.moveTo(80 - hw, 24 + by);
+      g.quadraticCurveTo(80, 24 - by - th, 80 + hw, 24 + by);
+      g.quadraticCurveTo(80, 24 - by + th, 80 - hw, 24 + by); g.fill();
+    }
+    return c;
+  };
+  const dish = document.createElement('canvas'); dish.width = dish.height = 64;
+  { const g = dish.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, 'rgba(124,150,200,.85)'); rg.addColorStop(.45, 'rgba(124,150,200,.45)'); rg.addColorStop(1, 'rgba(124,150,200,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64); }
+  driftSp = { shade: [-1, 0, 1].map(bw => lens('rgb(120,147,198)', bw)), light: [-1, 0, 1].map(bw => lens('#fff', bw)), dish };
+  return driftSp;
+}
 function drawDrift(){
-  const C = 2.9, R = 36;
+  const C = 2.3, R = 40, SP_ = driftSprites();
   const i0 = Math.floor((cam.x - R*1.4) / C), i1 = Math.ceil((cam.x + R*1.4) / C);
   const j0 = Math.floor((cam.z - 2) / C),     j1 = Math.ceil((cam.z + R) / C);
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const stamp = (img, a, b, lw, al, oy) => {             // a soft shape laid from a to b, lw thick at its middle
+    const dx = b.sx - a.sx, dy = b.sy - a.sy, len = Math.hypot(dx, dy);
+    if(len < 3 || al < 0.008) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, al);
+    ctx.translate((a.sx + b.sx)/2, (a.sy + b.sy)/2 + oy); ctx.rotate(Math.atan2(dy, dx));
+    ctx.drawImage(img, -len*0.525, -lw*2, len*1.05, lw*4);
+    ctx.restore();
+  };
   for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
-    const patch = vnoise(i*0.21 + 5.5, j*0.12, 97);                  // scoured here, or left alone
-    if(rnd(i, j, 91) > clamp((patch - 0.30) * 1.5, 0.08, 0.55)) continue;
+    const patch = vnoise(i*0.21 + 5.5, j*0.12, 97);                  // combed here, or left alone
+    if(rnd(i, j, 91) > clamp((patch - 0.24) * 1.8, 0.10, 0.80)) continue;
     const wx = (i + rnd(i,j,92)) * C, wz = (j + rnd(i,j,93)) * C;
     const dx = wx - cam.x, dz = wz - cam.z;
     const cz = dx*cam.sy + dz*cam.cy; if(cz < 1.6 || cz > R) continue;
     const cx = dx*cam.cy - dz*cam.sy; if(Math.abs(cx) > cz*1.5 + 4) continue;
     const r4 = rnd(i,j,94), r5 = rnd(i,j,95), r6 = rnd(i,j,96), r7 = rnd(i,j,98), r8 = rnd(i,j,99);
-    const L   = 0.2 + 1.7*r4*r4*r4 + 0.35*r5;                         // mostly short; now and then a long one
-    const ang = (vnoise(i*0.07, j*0.07, 89) - .5) * 0.9 + (r5 - .5) * 0.6;   // the wind here, give or take — but always more across the hill than down it
-    const ex = Math.cos(ang) * L, ez = Math.sin(ang) * L;
-    const bow = (r6 - .5) * 0.26 * L;                                 // it wanders off its own line
-    const pt = t => {
-      const o = bow * (1 - t*t);
-      const x = wx + ex*t + ez/L*o, z = wz + ez*t - ex/L*o;
-      return screenOf(projRaw(x, surfY(x, z) + 0.01, z));
-    };
-    const a = pt(-1), m = pt(0), b = pt(1);
+    const L   = 0.22 + 2.3*r4*r4*r4 + 0.4*r5;                         // half-length (m): mostly short; now and then a long one
+    const ang = (vnoise(i*0.07, j*0.07, 89) - .5) * 0.9 + (r5 - .5) * 0.6;   // the wind here, give or take — always more across the hill than down it
+    const ex = Math.cos(ang), ez = Math.sin(ang);
+    const pt = (t, off) => { const x = wx + ex*L*t - ez*off, z = wz + ez*L*t + ex*off; return screenOf(projRaw(x, surfY(x, z) + 0.01, z)); };
+    const m = pt(0, 0);
     // seen small — far off, or from the air — a mark thins to a scratch, so it fades instead
-    const al = 0.34 * (1 - cz/R) * (0.35 + 1.1*r7) * clamp(m.k * 0.085 / 2.8, 0.15, 1);
+    const far = 1 - cz/R;
+    const al = 0.30 * far * Math.min(1, far*2.2) * (0.25 + 1.0*r7) * clamp(m.k * 0.085 / 2.8, 0.15, 1);
     if(al < 0.006) continue;
-    const lw = clamp(m.k * (0.05 + 0.13*r8), 1.4, 8);
-    const kind = r6 < 0.28 ? 1 : r6 > 0.76 ? 2 : 3;                   // light only, shadow only, or both
-    /* Each is a sliver that tapers to nothing at both ends — fattest in the
-       middle, like the lee of a drift. A stroked line has blunt round ends
-       and the same weight all along, which is a mark drawn ON the snow. */
-    const qx = 2*m.sx - (a.sx + b.sx)/2, qy = 2*m.sy - (a.sy + b.sy)/2;
-    const sliver = (oy, th) => {
-      ctx.beginPath(); ctx.moveTo(a.sx, a.sy + oy);
-      ctx.quadraticCurveTo(qx, qy + oy - th, b.sx, b.sy + oy);
-      ctx.quadraticCurveTo(qx, qy + oy + th, a.sx, a.sy + oy);
-      ctx.fill();
-    };
-    if(kind & 2){ ctx.fillStyle = `rgba(112,144,202,${al * 1.15})`; sliver(0, lw); }
-    if(kind & 1){ ctx.fillStyle = `rgba(255,255,255,${al * 2.6})`; sliver(kind === 3 ? lw * 0.9 : 0, lw * (kind === 3 ? 0.8 : 1.2)); }
+    const lw = clamp(m.k * (0.035 + 0.15*r8*r8), 1.3, 9);
+    const bw = r5 < 0.3 ? 0 : r5 < 0.65 ? 1 : 2;                      // which way it bows, if it does
+    if(r6 < 0.34){                                                    // a lee
+      stamp(SP_.shade[bw], pt(-1, 0), pt(1, 0), lw, al, 0);
+    } else if(r6 < 0.56){                                             // a lee and its crest
+      const a = pt(-1, 0), b = pt(1, 0);
+      stamp(SP_.shade[bw], a, b, lw, al * 0.9, 0);
+      stamp(SP_.light[bw], a, b, lw * 0.55, al * 2.2, lw * 0.95);
+    } else if(r6 < 0.70){                                             // a crest
+      stamp(SP_.light[bw], pt(-1, 0), pt(1, 0), lw * 0.8, al * 2.6, 0);
+    } else if(r6 < 0.90){                                             // ripples
+      const n = 3 + Math.floor(r8 * 3), gap = 0.20 + 0.30*r7;
+      for(let q=0;q<n;q++){
+        const h = rnd(i*7 + q, j, 90), o = (q - (n-1)/2) * gap, sh = (h - .5) * 0.5;
+        stamp(SP_.shade[(bw + q) % 3], pt(-0.45 - 0.5*h + sh, o), pt(0.45 + 0.5*(1 - h) + sh, o), lw * (0.38 + 0.3*h), al * (0.45 + 0.5*h), 0);
+      }
+    } else {                                                          // a scour
+      const a = pt(-1.5, 0), b = pt(1.5, 0), d = pt(0, 0.5 + 0.9*r8);
+      stamp(SP_.dish, a, b, Math.max(2, Math.abs(d.sy - m.sy)) * 0.5, al * 0.7, 0);
+    }
   }
+  ctx.globalAlpha = 1;
 }
 
 const VALLEY_K = 11;
