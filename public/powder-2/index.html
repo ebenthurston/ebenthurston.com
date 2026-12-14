@@ -3125,38 +3125,45 @@ function railDitch(D){
        own shade and the cut is dark. With the sun on the board's other side
        it shines straight onto that wall — no shadow; but the snow has still
        been cut and pressed, and cut snow is not the untouched top: so there
-       the same shape is a very pale tint, a quarter the strength, with a
-       fine line along its outer edge where cut meets uncut. (The two are one
-       thing eased into the other over a few degrees of heading, so nothing
-       switches as you swing across the sun's line.) */
+       the same shape is a very pale tint, a quarter the strength, and no
+       more than that. (The two are one thing eased into the other over a few
+       degrees of heading, so nothing switches as you swing across the sun's
+       line.) */
     const shade = clamp(-sd * across / 0.25, 0, 1);
     if(dig < 0.02) continue;
     /* Where it begins is the turn's doing, not the board's: the whole edge
-       goes in as a turn starts, so the cut begins up near the nose, a thin
-       line; dig in deeper and the place it begins runs back down the board
-       toward your foot while the cut opens out behind it. The board itself
-       does not move to show this — only the line in the snow does. */
+       goes in as a turn starts, so the cut begins up at the board's widest
+       point, a thin line; dig in deeper and the place it begins runs back
+       down the board toward your foot. The board itself does not move to
+       show this — only the place the line starts does. */
     const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
-    const aT = 0.06, aF = RIG_FOOT, a0 = Math.min(D.tip - 0.12, RIG_PIV + lerp(0.36, D.slim ? 0.07 : 0.11, sm(dig / 0.6)));
-    const wF = lerp(0.012, 0.062, sm(dig)) * (D.slim ? 0.6 : 1);          // how wide it is beside your foot
-    /* Its outer edge is ONE straight line, from where it begins back past
-       your foot and off the bottom of the frame: an edge cutting through
-       snow leaves a straight cut. */
-    const A = []; for(let a = aT; a < a0 - 1e-6; a += 0.03) A.push(a); A.push(a0);
-    const bOut = a => D.hw(a0) + (D.hw(aF) + wF - D.hw(a0)) * (a0 - a) / (a0 - aF);
-    const at = (a, t) => snowPt(a, D.b0 + sd*lerp(D.hw(a) - 0.02, bOut(a), t));
+    const a0 = Math.min(D.tip - 0.12, RIG_PIV + lerp(0.27, D.slim ? 0.07 : 0.11, sm(dig / 0.6)));
+    /* And from there the cut's outer edge is what the edge has LEFT BEHIND:
+       the track of that one point through the snow, which is a straight line
+       running back the way you came — not a line fixed to the board. You are
+       looking down your direction of travel, so on the snow it runs straight
+       back toward you, and the cut is the sliver between it and the rail,
+       which stands off from it by however far the board is turned across its
+       own path. So it opens and closes with the turn and never bends, never
+       swings: drawn as ONE straight stroke on the screen, from where it
+       starts to off the bottom of the frame. (It was a line from the nose to
+       a point beside the foot, laid on the snow under the board's lens,
+       which curves every line: it bowed, and the bow changed through the
+       turn.) */
+    if(sd * rig.sn <= 0.002) continue;                       // the board is not turned across its path on this side: no sliver
+    const bE = D.b0 + sd*D.hw(a0), fE = a0*rig.cs - bE*rig.sn, rE = a0*rig.sn + bE*rig.cs;
+    const P0 = rigPt(fE, rE, 0), P1 = rigPt(Math.min(fE - 0.2, 0.30), rE, 0);
+    if(P1[1] - P0[1] < 2) continue;
+    const tB = (H + 40 - P0[1]) / (P1[1] - P0[1]), PB = [P0[0] + (P1[0] - P0[0])*tB, H + 40];
     const K = on * clamp((dig - 0.08) / 0.16, 0, 1);
     ctx.fillStyle = `rgba(70,104,170,${lerp(0.11, 0.44, shade) * K})`;
     ctx.beginPath();
-    A.forEach((a, k) => { const q = at(a, 0); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
-    for(let k=A.length-1;k>=0;k--){ const q = at(A[k], 1); ctx.lineTo(q[0], q[1]); }
+    ctx.moveTo(P0[0], P0[1]); ctx.lineTo(PB[0], PB[1]);
+    const rail = a => snowPt(a, D.b0 + sd*(D.hw(a) - 0.02));            // (just inside the rail: the deck covers the join)
+    ctx.lineTo(rail(0.06)[0], H + 40);
+    for(let a = 0.06; a < a0 - 1e-6; a += 0.03){ const q = rail(a); ctx.lineTo(q[0], q[1]); }
+    { const q = rail(a0); ctx.lineTo(q[0], q[1]); }
     ctx.closePath(); ctx.fill();
-    if(shade < 0.98){
-      ctx.strokeStyle = `rgba(70,104,170,${0.30 * (1 - shade) * K})`; ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      A.forEach((a, k) => { const q = at(a, 1); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
-      ctx.stroke();
-    }
   }
 }
 /* The lifted rail throws snow: flying grains, off the edge and outward (see
