@@ -2730,18 +2730,28 @@ function drawTree(t){
     return;
   }
 
-  // trunk — a quad, because it leans; darker on the side away from the sun
+  /* The trunk, darker on the side away from the sun. Its foot is round: a
+     stem is a cylinder, and seen from above its base is the near half of an
+     ellipse, bellying down toward you — as flat as the snow is edge-on to your
+     eye, so it is nearly a line far off and plainly round at your feet.
+     (It was cut off square, which is a plank stood on the snow.) */
   const trw = Math.max(1, p.k * t.tr);
-  const t0 = A(0, trw), t1 = A(0, -trw), t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
+  const fry = trw * Math.max(.22, wry / wr);          // how far the foot bellies below the trunk's own line
+  const foot = w => {                                 // the point of the foot `w` px across: down the trunk's own axis from its line
+    const u = clamp(w / trw, -1, 1), d = fry * Math.sqrt(1 - u*u) / hpx, a = A(0, w);
+    return [a[0] - axX*d, a[1] - axY*d];
+  };
+  const t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
   ctx.fillStyle = fogMix([44,32,24], fogT);
-  ctx.beginPath(); ctx.moveTo(t0[0],t0[1]); ctx.lineTo(t1[0],t1[1]);
-  ctx.lineTo(t2[0],t2[1]); ctx.lineTo(t3[0],t3[1]); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(t3[0], t3[1]);
+  for(let n=0;n<=18;n++){ const f = foot(trw * Math.cos(Math.PI * n/18)); ctx.lineTo(f[0], f[1]); }
+  ctx.lineTo(t2[0], t2[1]); ctx.closePath(); ctx.fill();
   if(trw > 1.6){
-    const e0 = A(0, trw*litSide), e1 = A(0, trw*litSide*0.25),
-          e2 = A(0.22, trw*litSide*0.22), e3 = A(0.22, trw*litSide*0.86);
+    const e2 = A(0.22, trw*litSide*0.22), e3 = A(0.22, trw*litSide*0.86);
     ctx.fillStyle = fogMix([74,56,42], fogT);
-    ctx.beginPath(); ctx.moveTo(e0[0],e0[1]); ctx.lineTo(e1[0],e1[1]);
-    ctx.lineTo(e2[0],e2[1]); ctx.lineTo(e3[0],e3[1]); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(e3[0], e3[1]);
+    for(let n=0;n<=8;n++){ const f = foot(trw * litSide * Math.cos(1.318 * n/8)); ctx.lineTo(f[0], f[1]); }
+    ctx.lineTo(e2[0], e2[1]); ctx.closePath(); ctx.fill();
   }
 
   const su = t.cr * 1.12 * (p.k*0.7 + q.k*0.3) / TS_HW, sv = 1 / (TS_Y0 - TS_Y1);
