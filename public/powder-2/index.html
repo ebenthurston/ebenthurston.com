@@ -941,14 +941,65 @@ function lipRocks(f){
   for(const side of [-1, 1]) out.push({ dx: side*(f.hw - f.e*0.5), u: -1.9, rr: 1.05 + 0.35*R(), tint: R(), seed: 3 + Math.floor(R()*60) });
   return f.rocks = out;
 }
+/* The back of a drop is rock. The shelf is snow piled on a ledge; the ledge's
+   own face, and the first few metres of slab below it, are bare — too steep
+   to hold any. You never see it from up the hill: it is behind the snow you
+   are riding on. It comes into view as you go over the edge and passes under
+   the board, and that is what says you rode off the back of something.
+   Rows across the edge, each a short run of points down the fall line: the
+   lip, the foot of the face, a break in the slab, and a ragged lower edge
+   where the snow takes over again. */
+function lipBack(f){
+  if(f.back) return f.back;
+  const R = dice(f.key * 17 + 3), sd = (f.key % 9973) * 0.211, rows = [];
+  let run = 0, slab = 1, brk = 0.5;                   // the lower edge goes in slabs, two to four rows wide — not a row of teeth
+  for(let n=0;n<=LIP_N;n++){
+    const dx = -f.hw + 2*f.hw*n/LIP_N, x = f.x + dx, z0 = f.z + lipOff(f, dx), w = featW(f, x);
+    if(run-- <= 0){ run = 1 + Math.floor(R()*3); slab = 0.62 + 0.62*R(); brk = 0.30 + 0.36*R(); }
+    const j1 = R(), j3 = R(), j4 = R();
+    /* It runs well out under you: six to fourteen metres of slab below the
+       face in the middle of the drop, far enough that for the first moment in
+       the air it is rock you are over, not snow. */
+    const len = w < 0.10 ? 0 : Math.pow(w, 0.8) * (5.5 + 7.5*vnoise(n*0.17 + 1.7, sd, 57)) * slab * (0.95 + 0.10*j1);
+    const us = [0, F_FACE + 0.08, F_FACE + 0.08 + len*brk, F_FACE + 0.08 + len];
+    rows.push({ len, pts: us.map((u, k) => [x, surfY(x, z0 + u) + (k ? 0.03 : 0), z0 + u]),
+                tone: [j3, vnoise(n*0.5 + 4.1, sd, 58), j4], snow: R() < 0.22 ? 1 + Math.floor(R()*2) : 0, sf: 0.15 + 0.55*R() });
+  }
+  /* And a few outliers below the main slab, standing out of the snow on their
+     own: the last of the rock, where you would rather not come down. */
+  f.isles = [];
+  const ni = 4 + Math.floor(R()*4);
+  for(let q=0;q<ni;q++){
+    const n0 = 6 + Math.floor(R() * (LIP_N - 14)), wide = 1 + Math.floor(R()*3), row = rows[n0], rowB = rows[n0 + wide];
+    if(row.len < 3 || rowB.len < 3) continue;
+    const u0 = F_FACE + Math.max(row.len, rowB.len) + 1.2 + 5.5*R(), long = 1.6 + 3.2*R(), mid = 0.35 + 0.3*R();
+    const at = (rw, u, lean) => { const x = rw.pts[0][0] + lean, z = rw.pts[0][2] + u; return [x, surfY(x, z) + 0.03, z]; };
+    const sk = (R() - .5) * 1.2;
+    f.isles.push({ tone: R(), pts: [at(row, u0, 0), at(rowB, u0 + sk*0.6, 0), at(row, u0 + long*mid, 0), at(rowB, u0 + long*mid + sk, 0),
+                                     at(row, u0 + long, 0.25), at(rowB, u0 + long*(0.75 + 0.4*R()), -0.25)] });
+  }
+  return f.back = rows;
+}
+/* The snow that hides it: the top of the shelf, from the lip back up the hill
+   as far as the shelf goes, as a coarse sheet of points. (See drawLipBack.) */
+const SHELF_U = [0, -1.5, -4, -8, -14, -24, -38, -56], SHELF_N = 30;
+function lipShelf(f){
+  if(f.shelf) return f.shelf;
+  const rows = [];
+  for(let m=0;m<=SHELF_N;m++){
+    const dx = -f.hw + 2*f.hw*m/SHELF_N, x = f.x + dx, z0 = f.z + lipOff(f, dx);
+    rows.push(SHELF_U.map(u => [x, surfY(x, z0 + u), z0 + u]));
+  }
+  return f.shelf = rows;
+}
 function gatherLips(){
   lips.length = 0;
-  const j0 = Math.floor((S.z - 4) / FZ), j1 = Math.floor((S.z + LIP_D) / FZ);
+  const j0 = Math.floor((S.z - 40) / FZ), j1 = Math.floor((S.z + LIP_D) / FZ);
   for(let j=j0;j<=j1;j++) for(let i=featCol(S.x - LIP_D*1.2, j), i1=featCol(S.x + LIP_D*1.2, j); i<=i1; i++){
     const f = featAt(i, j); if(!f) continue;
     const c = projRaw(f.x, 0, f.z);
     // an edge runs at a slant: its middle can be behind you while one end is still ahead
-    if(c.cz < -12 || c.cz > LIP_D || Math.abs(c.cx) > Math.max(c.cz, 0)*1.6 + 30) continue;
+    if(c.cz < (f.drop ? -36 : -15) || c.cz > LIP_D || Math.abs(c.cx) > Math.max(c.cz, 0)*1.6 + 30) continue;
     const pts = [];
     let seen = 0;
     for(let n=0;n<=LIP_N;n++){
@@ -989,9 +1040,19 @@ function gatherLips(){
     /* (The stones used to wait for the edge: until some of the rim itself was
        in view none were drawn, however far they stood up over the roll in
        front — and then all of them arrived in the one frame.) */
-    if(!seen && !rocks.length) continue;
+    let back = null, shelf = null;
+    if(f.drop && c.cz < 125){
+      let vis = false;
+      back = lipBack(f).map(row => row.len > 0 ? row.pts.map(q => { const cq = projRaw(q[0], q[1], q[2]); if(-cq.cy*cam.sp + cq.cz*cam.cp > 0.5) vis = true; return cq; }) : null);
+      if(!vis) back = null;
+      else {
+        shelf = lipShelf(f).map(row => row.map(q => projRaw(q[0], q[1], q[2])));
+        back.isles = f.isles.map(o => o.pts.map(q => projRaw(q[0], q[1], q[2])));
+      }
+    }
+    if(!seen && !rocks.length && !back) continue;
     rocks.sort((a, b) => b.p.cz - a.p.cz);
-    lips.push({ f, cz: c.cz, pts, rocks });
+    lips.push({ f, cz: c.cz, pts, rocks, back, shelf });
   }
   lips.sort((a,b) => b.cz - a.cz);
 }
@@ -1461,6 +1522,98 @@ function lipRuns(P, ok){                             // maximal stretches of con
   }
   return runs;
 }
+// One facet of the slab, given in camera space: cut off at the lens, then flattened.
+/* (Cut by depth THROUGH the lens, not along the ground. Looking down a steep
+   hill the snow half a metre in front of your feet is in the bottom of the
+   frame, and well in front of the lens; cut by ground distance it went
+   missing, and with it the shelf that should hide the rock in those corners.) */
+function backQuad(A, B, C, D){
+  const NEAR = 0.5, quad = [A, B, C, D], dep = q => -q.cy*cam.sp + q.cz*cam.cp;
+  let n = 0;
+  for(let k=0;k<4;k++){
+    const a = quad[k], b = quad[(k+1) & 3], da = dep(a), db = dep(b), ain = da >= NEAR, bin = db >= NEAR;
+    if(ain){ const q = screenOf(a); n++ ? ctx.lineTo(q.sx, q.sy) : ctx.moveTo(q.sx, q.sy); }
+    if(ain !== bin){
+      const v = (NEAR - da) / (db - da);
+      const q = screenOf({ cz: lerp(a.cz, b.cz, v), cx: lerp(a.cx, b.cx, v), cy: lerp(a.cy, b.cy, v) });
+      n++ ? ctx.lineTo(q.sx, q.sy) : ctx.moveTo(q.sx, q.sy);
+    }
+  }
+  if(n) ctx.closePath();
+}
+function drawLipBack(L){
+  const f = L.f, B = L.back, rows = lipBack(f), P = L.pts;
+  const fogT = clamp(Math.pow(Math.max(L.cz, 0) / S.drawDist, 1.45), 0, .94);
+  ctx.save();
+  // a nearer roll of the hill that hides the lip hides this with it
+  { const vis = P.filter(q => q);
+    if(vis.length >= 2){
+      const a = vis[0], z = vis[vis.length - 1], lo = q => Math.min(q.occ + 1.5, H + 500);
+      // an end that is the true end of the edge carries on level; one that has gone behind you leaves the rest open
+      ctx.beginPath();
+      ctx.moveTo(-500, -500);
+      if(P[0]) ctx.lineTo(-500, lo(a)); else { ctx.lineTo(-500, H + 500); ctx.lineTo(a.sx, H + 500); }
+      for(const q of vis) ctx.lineTo(q.sx, lo(q));
+      if(P[P.length - 1]) ctx.lineTo(W + 500, lo(z)); else { ctx.lineTo(z.sx, H + 500); ctx.lineTo(W + 500, H + 500); }
+      ctx.lineTo(W + 500, -500);
+      ctx.closePath(); ctx.clip();
+    } }
+  ctx.globalAlpha = clamp((125 - L.cz) / 25, 0, 1);
+  ctx.lineJoin = 'round';
+  // the whole of it first, in one dark shape with a hair of the same colour round it, so no snow shows between facets
+  const base = fogMix([50, 50, 58], fogT);
+  ctx.fillStyle = base; ctx.strokeStyle = base; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for(let n=0;n<B.length-1;n++) if(B[n] && B[n+1]) for(let k=0;k<3;k++) backQuad(B[n][k], B[n+1][k], B[n+1][k+1], B[n][k+1]);
+  for(const I of B.isles){ backQuad(I[0], I[1], I[3], I[2]); backQuad(I[2], I[3], I[5], I[4]); }
+  ctx.fill(); ctx.stroke();
+  B.isles.forEach((I, q) => {                                  // each outlier has a lit plane and a dark one
+    ctx.fillStyle = fogMix(f.isles[q].tone < .5 ? [88, 85, 92] : [70, 69, 77], fogT);
+    ctx.beginPath(); backQuad(I[0], I[1], I[3], I[2]); ctx.fill();
+  });
+  // then the planes of it: the slab below the face in two or three greys, broken across and along
+  const tones = [[70, 69, 77], [92, 89, 95], [38, 38, 46]];
+  for(let tn=0; tn<tones.length; tn++){
+    ctx.fillStyle = fogMix(tones[tn], fogT);
+    ctx.beginPath();
+    for(let n=0;n<B.length-1;n++){
+      if(!B[n] || !B[n+1]) continue;
+      const g = rows[n - (n & 1)].tone;                       // two rows share a plane
+      for(let k=1;k<3;k++) if(Math.floor(g[k] * 2.999) === tn && !(tn === 2 && g[0] < 0.4)) backQuad(B[n][k], B[n+1][k], B[n+1][k+1], B[n][k+1]);
+    }
+    ctx.fill();
+  }
+  // and a little snow caught on it where it can lie
+  ctx.fillStyle = fogMix([246, 250, 255], fogT * .6);
+  ctx.beginPath();
+  for(let n=0;n<B.length-1;n++){
+    const row = rows[n];
+    if(!row.snow || !B[n] || !B[n+1]) continue;
+    const k = row.snow, t0 = row.sf, t1 = Math.min(1, t0 + 0.22);
+    const mix = (q, t) => ({ cz: lerp(q[k].cz, q[k+1].cz, t), cx: lerp(q[k].cx, q[k+1].cx, t), cy: lerp(q[k].cy, q[k+1].cy, t) });
+    backQuad(mix(B[n], t0), mix(B[n+1], t0), mix(B[n+1], t1), mix(B[n], t1));
+  }
+  ctx.fill();
+  /* And then the shelf goes back on top of it. The slab is behind the snow you
+     ride in on, from wherever you look: so the shelf's own surface is traced
+     out, and the snow that was painted there is laid down again over whatever
+     rock was drawn across it. What is left showing is exactly what the shelf
+     does not cover — nothing at all from up the hill, a dark line along the
+     foot of the mound from beside it, and all of it once you are over.
+     (Cutting the rock off along the lip's line on screen did the first of
+     those and not the second: seen from the side the lip runs nearly edge-on,
+     and rock showed through the flank.) */
+  if(L.shelf && groundCV){
+    const Sh = L.shelf;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    for(let m=0;m<Sh.length-1;m++) for(let k=0;k<SHELF_U.length-1;k++) backQuad(Sh[m][k], Sh[m+1][k], Sh[m+1][k+1], Sh[m][k+1]);
+    ctx.clip();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(groundCV, 0, 0, groundBlit[0], groundBlit[1]);
+  }
+  ctx.restore();
+}
 function drawLip(L){
   const f = L.f, P = L.pts;
   const fade = clamp(1.25 - L.cz / LIP_D * 1.25, 0, 1);
@@ -1470,6 +1623,7 @@ function drawLip(L){
   const ch2 = n => vnoise(n*0.39 + 9.1, seed, 54);
   const deep = f.drop ? 1 : 0.6;
 
+  if(L.back) drawLipBack(L);
   ctx.save();
   { let x0 = 0, any = false, x1 = 0;
     ctx.beginPath();
@@ -1720,7 +1874,7 @@ let gv = null, gHalf = null;
    lie on it, goes onto a canvas a third the size and is laid back enlarged,
    which melts what steps are left. The snow's edge against the sky is cut at
    full size afterwards, so that stays sharp. */
-let groundCV = null;
+let groundCV = null, groundBlit = [0, 0];
 const SOFT = 3;
 function drawGround(){
   ctx.fillStyle = rgb(HAZE);
@@ -1743,6 +1897,7 @@ function drawGround(){
   main.setTransform(1,0,0,1,0,0);
   main.imageSmoothingEnabled = true; main.imageSmoothingQuality = 'high';
   main.drawImage(groundCV, 0, 0, sw / sc, sh / sc);
+  groundBlit[0] = sw / sc; groundBlit[1] = sh / sc;
   main.restore();
 }
 function groundTone(){
@@ -2573,22 +2728,90 @@ function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du){
 }
 // A limb: a run of round-ended strokes, each as wide as that stretch looks from here.
 // Joints are [f, r, h, thickness] in the rider frame.
+/* A leg in snow pants: a soft dark tube, round because it is shaded round —
+   black in its shadow side, a broad dull sheen toward the sun — with a cuff
+   where it comes down over the boot and a few folds where the knee bends it.
+   (It was one flat stroke: a grey pipe.) */
 function limb(joints, col){
-  ctx.lineCap = 'round'; ctx.strokeStyle = col;
-  const N = 5;
-  let prev = null;
+  const N = 6, P = [];
   for(let n=0;n<joints.length-1;n++){
     const A = joints[n], B = joints[n+1];
     for(let k = n ? 1 : 0; k <= N; k++){
       const t = k/N, q = rigPt(lerp(A[0],B[0],t), lerp(A[1],B[1],t), lerp(A[2],B[2],t));
-      const cur = [q[0], q[1], rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)];
-      if(prev){
-        ctx.lineWidth = (prev[2] + cur[2]) / 2;
-        ctx.beginPath(); ctx.moveTo(prev[0], prev[1]); ctx.lineTo(cur[0], cur[1]); ctx.stroke();
-      }
-      prev = cur;
+      P.push([q[0], q[1], rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)]);
     }
   }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // the sun is ahead and to the left: the sheen sits up and left of the middle of the tube
+  for(const [wf, off, c] of [[1, 0, '#0d1014'], [0.74, 0.10, '#191e25'], [0.46, 0.20, '#262d37'], [0.20, 0.28, '#343d49']]){
+    ctx.strokeStyle = c;
+    for(let i=1;i<P.length;i++){
+      const a = P[i-1], b = P[i], w = (a[2] + b[2]) / 2;
+      ctx.lineWidth = w * wf;
+      ctx.beginPath(); ctx.moveTo(a[0] - w*off, a[1] - w*off*0.7); ctx.lineTo(b[0] - w*off, b[1] - w*off*0.7); ctx.stroke();
+    }
+  }
+  // the cuff, lying over the top of the boot
+  { const a = P[0], b = P[1], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy/d, ny = dx/d, w = a[2] * 0.53;
+    ctx.strokeStyle = '#0a0c10'; ctx.lineWidth = Math.max(1.5, a[2] * 0.11); ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(a[0] + nx*w, a[1] + ny*w); ctx.quadraticCurveTo(a[0] - dx/d*a[2]*0.16, a[1] - dy/d*a[2]*0.16, a[0] - nx*w, a[1] - ny*w); ctx.stroke(); }
+  // folds: short soft creases across it, where the cloth bunches
+  ctx.lineCap = 'round';
+  for(const [at, side, len] of [[0.22, 1, 0.50], [0.36, -1, 0.42], [0.52, 1, 0.56], [0.70, -1, 0.44]]){
+    const i = Math.min(P.length - 2, Math.max(1, Math.round(at * (P.length - 1)))), a = P[i], b = P[i+1];
+    const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy/d * side, ny = dx/d * side, w = a[2] / 2;
+    ctx.strokeStyle = 'rgba(4,6,9,.55)'; ctx.lineWidth = Math.max(1, a[2] * 0.045);
+    ctx.beginPath(); ctx.moveTo(a[0] + nx*w*0.92, a[1] + ny*w*0.92);
+    ctx.quadraticCurveTo(a[0] + nx*w*0.5 + dx/d*w*0.30, a[1] + ny*w*0.5 + dy/d*w*0.30, a[0] + nx*w*(0.92 - len*1.6) + dx/d*w*0.12, a[1] + ny*w*(0.92 - len*1.6) + dy/d*w*0.12); ctx.stroke();
+    ctx.strokeStyle = 'rgba(86,100,118,.30)'; ctx.lineWidth = Math.max(1, a[2] * 0.03);
+    ctx.beginPath(); ctx.moveTo(a[0] + nx*w*0.80 + dx/d*w*0.16, a[1] + ny*w*0.80 + dy/d*w*0.16);
+    ctx.quadraticCurveTo(a[0] + nx*w*0.45 + dx/d*w*0.44, a[1] + ny*w*0.45 + dy/d*w*0.44, a[0] + nx*w*(0.86 - len*1.4) + dx/d*w*0.28, a[1] + ny*w*(0.86 - len*1.4) + dy/d*w*0.28); ctx.stroke();
+  }
+}
+
+/* A boot, as a soft thing with a foot in it rather than a stack of plates.
+   pt(p, q, u) places a point p metres from mid-foot toward the toe, q across,
+   u above the deck. The last is rounded at heel and toe and widest at the ball;
+   the upper is lofted from it in many thin slices, each a little narrower and
+   a little lighter than the one below, so it reads as one domed surface with
+   the sky on top of it — no step anywhere. It is low over the toes and climbs
+   to the ankle. Returns the two functions the straps need to lie on it. */
+function bootLoft(pt, o){
+  const half = (o.p1 - o.p0) / 2, pc = (o.p0 + o.p1) / 2, NP = 15, NV = 11;
+  const wAt = p => {
+    const sN = clamp((p - pc) / half, -1, 1), t = clamp((p - o.p0) / (o.pb - o.p0), 0, 1);
+    return lerp(o.wHeel, o.wBall, t*t*(3 - 2*t)) * (1 - 0.10*clamp((p - o.pb) / (o.p1 - o.pb), 0, 1)) * Math.pow(Math.max(0, 1 - Math.abs(sN)**3.4), 0.5);
+  };
+  const hAt = p => {
+    const toe = clamp((p - (o.p1 - o.round)) / o.round, 0, 1), heel = clamp(((o.p0 + 0.035) - p) / 0.035, 0, 1);
+    return (o.hToe + Math.max(0, o.pr - p) * o.rise) * Math.pow(Math.max(0, 1 - toe**2.4), 0.5) * Math.pow(Math.max(0, 1 - heel**3), 0.4);
+  };
+  const ps = []; for(let i=0;i<=NP;i++) ps.push(pc - half*Math.cos(Math.PI*i/NP));       // closer together at the ends, where it turns
+  const ring = v => {
+    const cw = Math.pow(1 - v**2.3, 0.6), R = [], L = [];
+    for(const p of ps){ const w = wAt(p)*cw, u = o.base + hAt(p)*v; R.push(pt(p, w, u)); L.push(pt(p, -w, u)); }
+    return R.concat(L.reverse());
+  };
+  poly(ring(0), '#050608', 'rgba(160,184,208,.26)', 1.2);                            // the sole, with a thin light line where it meets the binding
+  for(let k=0;k<NV;k++){
+    const v = k / NV * 0.95, c = Math.pow(k / (NV - 1), 1.25);
+    poly(ring(v), `rgb(${Math.round(lerp(o.c0[0], o.c1[0], c))},${Math.round(lerp(o.c0[1], o.c1[1], c))},${Math.round(lerp(o.c0[2], o.c1[2], c))})`);
+  }
+  return { wAt, hAt, top: (p, qf) => pt(p, wAt(p)*qf*0.93, o.base + hAt(p)*Math.pow(Math.max(0, 1 - Math.abs(qf)**2.3), 0.62)) };
+}
+// A strap lying over the boot from one side of the binding to the other: a band with round shoulders, a pad and a buckle.
+function bootStrap(B, pt, p0, p1, side, o){
+  const N = 9, F = [], Bk = [], mid = [];
+  for(let i=0;i<=N;i++){
+    const qf = -1.12 + 2.24*i/N, e = Math.abs(qf) > 1;
+    const at = p => e ? pt(p, Math.sign(qf) * B.wAt(p) * 1.16, o.base) : (() => { const q = B.top(p, qf); return q; })();
+    F.push(at(p1)); Bk.push(at(p0)); mid.push(at((p0 + p1) / 2));
+  }
+  poly(F.concat(Bk.reverse()), '#07090c', 'rgba(165,190,212,.36)', 1);
+  ctx.strokeStyle = 'rgba(120,140,164,.30)'; ctx.lineWidth = Math.max(1, Math.hypot(F[4][0] - Bk[N-4][0], F[4][1] - Bk[N-4][1]) * 0.34); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); for(let i=2;i<=N-2;i++) i === 2 ? ctx.moveTo(mid[i][0], mid[i][1]) : ctx.lineTo(mid[i][0], mid[i][1]); ctx.stroke();   // the pad
+  const bq = side * 0.78, pm = (p0 + p1) / 2, bw = (p1 - p0) * 0.42;                                                       // the buckle, on the outside
+  poly([B.top(pm - bw, bq - 0.16), B.top(pm + bw, bq - 0.16), B.top(pm + bw, bq + 0.14), B.top(pm - bw, bq + 0.14)], '#39414c', 'rgba(190,208,226,.45)', 1);
 }
 
 /* Deck graphics. Each is a base colour run (tail → nose), an edge line, three
@@ -2713,18 +2936,26 @@ function drawSnowboard(){
   const BS = 0.74, BA = 0.26, sb = Math.sin(BA), cb = Math.cos(BA);
   const bootAB = (pp, q) => [F0 + BS*(pp*sb + q*cb), s*BS*(pp*cb - q*sb)];
   const bootPt = (pp, q, u) => { const [a, b] = bootAB(pp, q); return deckPt(a, b, u); };
-  const outline = (k, u) => [[-.150,-.036],[-.157,0],[-.150,.036],[-.120,.050],[.080,.056],[.130,.045],[.156,.016],[.156,-.016],[.130,-.045],[.080,-.056],[-.120,-.050]]
-                              .map(([pp, q]) => bootPt(pp*k, q*k, u));
-  poly(outline(1.07, 0.012), '#06080b', 'rgba(150,176,200,.30)', 1);            // baseplate
-  for(const [u, col] of [[.03,'#0f1216'],[.05,'#15191e'],[.07,'#1b2026'],[.088,'#242a31']]) poly(outline(1, u), col);    // the boot, built up
-  poly(outline(1, .088), null, 'rgba(170,192,214,.22)', 1);
-  for(const [p0, p1] of [[-.060,-.010],[.086,.124]])                             // ankle strap, toe strap
-    poly([bootPt(p0,-.064,.096), bootPt(p1,-.064,.096), bootPt(p1,.064,.096), bootPt(p0,.064,.096)], '#06080b', 'rgba(165,190,212,.42)', 1);
+  const plate = [];                                                              // the binding's baseplate: a rounded tray a little bigger than the sole
+  for(let i=0;i<28;i++){ const t = i/28 * 6.2832, c = Math.cos(t), sn = Math.sin(t); plate.push(bootPt(0.003 + 0.172*Math.sign(c)*Math.abs(c)**0.62, 0.088*Math.sign(sn)*Math.abs(sn)**0.62, 0.012)); }
+  poly(plate, '#06080b', 'rgba(150,176,200,.30)', 1);
+  const BO = { p0: -0.150, p1: 0.156, pb: 0.070, pr: 0.030, wHeel: 0.062, wBall: 0.078, hToe: 0.080, rise: 0.62, round: 0.070, base: 0.018, c0: [8,10,13], c1: [60,68,78] };
+  const boot = bootLoft(bootPt, BO);
+  // the toe cap's seam, and the lacing up the instep
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(8,10,13,.75)'; ctx.lineWidth = Math.max(1, rig.kf * 0.006);
+  ctx.beginPath(); for(let i=0;i<=8;i++){ const qf = -0.86 + 1.72*i/8, q2 = boot.top(0.100 - 0.016*(1 - qf*qf), qf); i ? ctx.lineTo(q2[0], q2[1]) : ctx.moveTo(q2[0], q2[1]); } ctx.stroke();
+  ctx.strokeStyle = 'rgba(176,196,216,.34)'; ctx.lineWidth = Math.max(1, rig.kf * 0.0045);
+  ctx.beginPath();
+  for(let i=0;i<5;i++){ const pp = 0.010 + i*0.017, a2 = boot.top(pp, -0.30), b2 = boot.top(pp + 0.011, 0.30); ctx.moveTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); }
+  ctx.stroke();
+  bootStrap(boot, bootPt, -0.070, -0.014, 1, BO);                                // ankle strap
+  bootStrap(boot, bootPt, 0.104, 0.136, 1, BO);                                  // toe strap, over the cap
 
   // the shin: out of the boot, back toward you and off the bottom of the frame
   const [aa, ab] = bootAB(-0.10, 0);
   const af = aa*rig.cs - ab*rig.sn, ar = aa*rig.sn + ab*rig.cs;
-  const leg = [[af, ar, 0.15, 0.088], [0.11, ar*0.55, 0.44, 0.130], [0.0, 0, 0.62, 0.17]];
+  const leg = [[af - 0.012, ar, 0.14, 0.100], [0.085, ar*0.55, 0.44, 0.165], [-0.02, 0, 0.62, 0.215]];   // baggy above, but the cuff stops at the front of the boot
   limb(leg, '#2b333e');
   const hl = leg.map(([f, r, h]) => rigPt(f, r - s*0.022, h + 0.02));                                // a little light on the cloth
   ctx.strokeStyle = 'rgba(140,164,194,.16)'; ctx.lineWidth = rig.kf * 0.036; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -2744,14 +2975,13 @@ function drawSkis(){
     const D = deckOf();
     g.addColorStop(0, D.base[0]); g.addColorStop(.6, D.base[1]); g.addColorStop(1, D.base[2]);
     poly(deckOutline(-0.2, TIP - 0.2, TIP, hw, 0.07, b0, 0), g, D.edge, 1.4);
-    const boot = (k, u) => [[-.14,-.045],[-.14,.045],[.10,.050],[.165,.030],[.165,-.030],[.10,-.050]]
-                             .map(([a, b]) => deckPt(F0 + a*k, b0 + b*k, u));
-    poly(boot(1.12, 0.012), '#06080b');
-    for(const [u, col] of [[.04,'#0f1216'],[.08,'#191e24'],[.12,'#242a31']]) poly(boot(1, u), col);
-    poly(boot(1, .12), null, 'rgba(170,192,214,.22)', 1);
-    poly([deckPt(F0+.04, b0-.054, .125), deckPt(F0+.085, b0-.054, .125), deckPt(F0+.085, b0+.054, .125), deckPt(F0+.04, b0+.054, .125)], '#06080b', 'rgba(165,190,212,.42)', 1);   // buckle strap
+    const skPt = (pp, q, u) => deckPt(F0 + pp, b0 + q, u);
+    const SO = { p0: -0.140, p1: 0.165, pb: 0.080, pr: 0.040, wHeel: 0.044, wBall: 0.051, hToe: 0.090, rise: 0.55, round: 0.060, base: 0.014, c0: [8,10,13], c1: [58,66,76] };
+    const boot = bootLoft(skPt, SO);
+    bootStrap(boot, skPt, 0.030, 0.052, side, SO);                               // two buckles over the instep
+    bootStrap(boot, skPt, 0.086, 0.106, side, SO);
     const a0 = F0 - 0.07, f0 = a0*rig.cs - b0*rig.sn, r0 = a0*rig.sn + b0*rig.cs;
-    limb([[f0, r0, 0.18, 0.125], [0.12, r0*0.8, 0.44, 0.150], [0.0, r0*0.6, 0.62, 0.17]], '#2b333e');
+    limb([[f0, r0, 0.18, 0.150], [0.12, r0*0.8, 0.44, 0.182], [0.0, r0*0.6, 0.62, 0.21]], '#2b333e');
   }
 }
 
