@@ -2815,6 +2815,9 @@ function rigSetup(){
   rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
           bank: clamp(S.turn*0.40, -.30, .30),                  // and the board rolls onto its edge
           tip: 0.20 * e, flat: false, tuck: 0.15 * e,
+          /* Deep snow, not hardpack: you ride it sat back, the tail sunk and
+             the nose planing up out of it — more the faster you go. */
+          float: (0.10 + 0.05 * clamp(S.v / 20, 0, 1)) * (1 - e),
           cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
           h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
           lift: Math.sin(S.bob) * 0.008 * (1 - e) + 0.15*e - 0.8*S.sq };
@@ -2827,17 +2830,104 @@ function rigPt(f, r, h){
   return [W/2 + R*r/hyp, rig.cy - R*cy2/hyp, Math.hypot(f, r, y)];
 }
 // Board frame: a metres toward the nose, b metres toward its right edge, u metres above the deck.
+const RIG_PIV = 0.30;                     // where the deck crosses the snow line: just behind the front foot
+const deckH = (a, b, u) => u - b*rig.bank + (a - 0.1)*rig.tip + (a - RIG_PIV)*rig.float;      // height of a deck point over the snow
 function deckPt(a, b, u){
   const f = a*rig.cs - b*rig.sn, rr = a*rig.sn + b*rig.cs;
-  return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, u - b*rig.bank + (a - 0.1)*rig.tip);
+  return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, deckH(a, b, u));
 }
+const snowPt = (a, b) => rigPt(a*rig.cs - b*rig.sn, a*rig.sn + b*rig.cs, 0);                   // the snow surface under (a, b)
 // The deck's shade on the snow: hugging it when you ride, dropping away and
 // thinning as the snow does. The one thing on screen that measures your height.
 function deckShade(outline){
   rig.flat = true;
   const pts = outline(-0.03 - rig.tuck - rig.h);
   rig.flat = false;
-  poly(pts, `rgba(96,122,170,${(0.30 + 0.16*S.ext) * (1 - 0.55*clamp(rig.h / 4, 0, 1))})`);
+  const k = clamp(S.ext * 2.5, 0, 1);                  // on the snow the powder shade below does this job
+  if(k > 0.01) poly(pts, `rgba(96,122,170,${k * (0.30 + 0.16*S.ext) * (1 - 0.55*clamp(rig.h / 4, 0, 1))})`);
+}
+/* In powder the board is IN the snow, not on it. Three things say so:
+     the shade — the nose stands clear of the snow, so its shadow falls away
+       from it, down-sun, wider the higher that part of the deck is: nothing
+       at the foot, a soft dark shape beside and behind the tip;
+     the trough — the board has pressed a slot for itself. Flat, it is a thin
+       dark seam either side of the foot. Banked into a turn, the lifted rail
+       opens it into a shaded gap against the wall of uncut snow;
+     the lip — and on the rail that is dug in, the snow comes over the edge
+       and onto the deck, churning as it goes.
+   All of it fades out as the board leaves the ground. */
+function deckRing(aTail, aWide, aTip, hw, rocker, b0){
+  const R = [], Lf = [];
+  for(let a = aTail; a < aWide - 1e-6; a += 0.1){ const w = hw(a); R.push([a, b0 + w, 0]); Lf.push([a, b0 - w, 0]); }
+  for(let k=0;k<=9;k++){
+    const t = k/9 * Math.PI/2, a = aWide + (aTip - aWide)*Math.sin(t), w = hw(aWide)*Math.cos(t), u = rocker*Math.sin(t)**2;
+    R.push([a, b0 + w, u]); Lf.push([a, b0 - w, u]);
+  }
+  return R.concat(Lf.reverse());
+}
+// A soft-edged dark shape: the canvas shadow of a path drawn far off to the side, so only the blurred copy lands in the picture.
+function softFill(pts, color, blur){
+  const OFF = 20000, dpr = CV.width / W;
+  ctx.save();
+  ctx.shadowColor = color; ctx.shadowBlur = blur * dpr;
+  ctx.shadowOffsetX = OFF * dpr; ctx.shadowOffsetY = 0;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  pts.forEach((q, n) => n ? ctx.lineTo(q[0] - OFF, q[1]) : ctx.moveTo(q[0] - OFF, q[1]));
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function powderShade(ring, b0){
+  const on = 1 - clamp(S.ext * 2.5, 0, 1);
+  if(on < 0.02) return;
+  // which way shadows lie, in the rider's own frame — the same sun the trees stand in
+  const sf = SHDX*cam.sy + SHDZ*cam.cy, sr = SHDX*cam.cy - SHDZ*cam.sy;
+  /* Down-sun by its height, and spread a little all round by it too: under a
+     nose that is clear of the snow there is shade on both sides of it, not
+     only the far one. (Stacked flat copies, each a little shorter, showed
+     their edges like a fanned deck of cards: this is one shape, blurred.) */
+  softFill(ring.map(([a, b, u]) => {
+    const h = Math.max(0, deckH(a, b, u));
+    const bb = b + Math.sign(b - b0) * h * 0.55, aa = a + h * 0.35;
+    return rigPt(aa*rig.cs - bb*rig.sn + sf*h*0.9, aa*rig.sn + bb*rig.cs + sr*h*0.9, 0);
+  }), `rgba(48,74,132,${0.62 * on})`, rig.kf * 0.016);
+}
+function powderTrough(hw, b0, aTip, slim){
+  const on = 1 - clamp(S.ext * 2.5, 0, 1);
+  if(on < 0.02) return [];
+  const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
+  const lips = [];
+  for(const sd of [-1, 1]){
+    const up = clamp(-sd * rig.bank / 0.30, -1, 1);    // +1: this rail is lifted clear; −1: it is the one dug in
+    const A = [];
+    for(let a = 0.10; a <= aTip - 0.04; a += 0.035) A.push(a);
+    const taper = a => sm((aTip - 0.10 - a) / 0.42);   // deepest at the foot, nothing by the nose: that floats
+    const gap = a => taper(a) * (0.022 * (1 + Math.min(0, up)) + 0.125 * Math.max(0, up)) * (slim ? 0.55 : 1);
+    const inn = A.map(a => deckPt(a, b0 + sd*(hw(a) - 0.014), 0));
+    const out = A.map(a => snowPt(a, b0 + sd*(hw(a) + gap(a))));
+    softFill(inn.concat(out.slice().reverse()), `rgba(36,54,100,${0.78 * on})`, rig.kf * (0.006 + 0.010 * Math.max(0, up)));
+    // the snow coming over the low rail (and a little of it round the foot always: the board comes UP out of the snow there)
+    const over = a => ((slim ? 0.014 : 0.034) * sm((0.72 - a) / 0.26) + (slim ? 0.022 : 0.058) * Math.max(0, -up) * taper(a)) * on;
+    const edge = A.map(a => over(a) < 0.002 ? null
+      : deckPt(a, b0 + sd*(hw(a) - over(a) * (0.35 + 1.3*vnoise(a*17 + S.dist*0.55, sd*7.3 + b0*40, 91))), 0.006));
+    lips.push({ sd, A, edge });
+  }
+  return lips;
+}
+function powderLips(lips, hw, b0){
+  for(const { sd, A, edge } of lips){
+    let run = [];
+    const flush = () => {
+      if(run.length > 1){
+        // on the deck and no further: past the rail it is just the snow that is already there
+        const outer = run.map(i => deckPt(A[i], b0 + sd*(hw(A[i]) + 0.005), 0.006)).reverse();
+        poly(run.map(i => edge[i]).concat(outer), 'rgb(246,248,250)');
+      }
+      run = [];
+    };
+    A.forEach((a, i) => edge[i] ? run.push(i) : flush());
+    flush();
+  }
 }
 function poly(pts, fill, stroke, lw){
   ctx.beginPath();
@@ -3022,7 +3112,9 @@ function drawSnowboard(){
   const s = stance === 'goofy' ? -1 : 1;                // regular: left foot forward, toes to the right
   const F0 = RIG_FOOT, TIP = F0 + 0.64, WIDE = F0 + 0.40;      // a long nose ahead of the binding
   const hw = a => 0.127 + 0.021 * clamp(a/WIDE, 0, 1)**2;
-  deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du));          // it sits in the snow
+  deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du));          // in the air: its shade, left behind on the snow
+  powderShade(deckRing(-0.2, WIDE, TIP, a => hw(a) + 0.006, 0.05, 0), 0);
+  const lips = powderTrough(hw, 0, TIP, false);
   const D = deckOf();
   const t0 = deckPt(F0 - 0.1, 0, 0), t1 = deckPt(TIP, 0, 0.05);
   const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
@@ -3058,6 +3150,8 @@ function drawSnowboard(){
     for(let k=0;k<11;k++){ const t = k/11*6.2832, j = 0.72 + 0.5*rnd(k, sd, 81); pts.push(deckPt(F0 + ca + ra*j*Math.cos(t), s*cb + rb*j*Math.sin(t), 0.004)); }
     poly(pts, 'rgba(248,251,255,.94)', 'rgba(110,132,168,.28)', 1);
   }
+
+  powderLips(lips, hw, 0);
 
   /* The front foot. Boot frame: p metres from heel toward toe, q metres across
      the foot toward the nose. The binding is turned a little toward the nose,
@@ -3101,11 +3195,14 @@ function drawSkis(){
   for(const side of [-1, 1]){
     const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.92;
     deckShade(du => deckOutline(-0.2, TIP - 0.2, TIP, () => 0.076, 0.03, b0 + 0.010, du));
+    powderShade(deckRing(-0.2, TIP - 0.2, TIP, () => 0.064, 0.07, b0), b0);
+    const lips = powderTrough(hw, b0, TIP, true);
     const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, 0.07);
     const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
     const D = deckOf();
     g.addColorStop(0, D.base[0]); g.addColorStop(.6, D.base[1]); g.addColorStop(1, D.base[2]);
     poly(deckOutline(-0.2, TIP - 0.2, TIP, hw, 0.07, b0, 0), g, D.edge, 1.4);
+    powderLips(lips, hw, b0);
     const skPt = (pp, q, u) => deckPt(F0 + pp, b0 + q, u);
     const SO = { p0: -0.140, p1: 0.165, pb: 0.080, pr: 0.040, wHeel: 0.044, wBall: 0.051, hToe: 0.090, rise: 0.55, round: 0.060, base: 0.014, c0: [8,10,13], c1: [58,66,76] };
     const boot = bootLoft(skPt, SO);
