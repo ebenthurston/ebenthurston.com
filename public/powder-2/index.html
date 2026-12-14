@@ -2518,6 +2518,15 @@ function buildTrees(){
 }
 
 const TREE_UP = 0.9;                                 // screen height per metre of tree, in units of the scale at its foot
+let poolCV = null;
+function poolSprite(){                               // the shade in a tree well: a smooth falloff, made once
+  if(poolCV) return poolCV;
+  poolCV = document.createElement('canvas'); poolCV.width = poolCV.height = 128;
+  const g = poolCV.getContext('2d'), rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for(const [r, a] of [[0, 1], [.22, .96], [.40, .76], [.58, .50], [.76, .24], [.90, .08], [1, 0]]) rg.addColorStop(r, `rgba(112,148,194,${a})`);
+  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+  return poolCV;
+}
 function drawTree(t){
   const p = t.p, q = t.q, fogT = clamp(Math.pow(p.cz / S.drawDist, 1.45), 0, .94);
   /* The trunk axis in screen space — leaning back uphill, so it is no longer
@@ -2560,12 +2569,14 @@ function drawTree(t){
   // (stones standing shoulder to shoulder on an edge get none: each one's pool lay as a pale ring across its neighbour)
   const pool = t.seed !== undefined ? 0 : (1-fogT) * clamp((520 - wr)/300, 0, 1) * 0.105;
   if(pool > .004){
-    for(let s=0;s<5;s++){
-      const f = 1 - s*0.185;
-      ctx.fillStyle = `rgba(112,148,194,${pool})`;
-      ctx.beginPath();
-      ctx.ellipse(p.sx + wr*.10*f, p.sy + wry*.16, wr*f, wry*f, 0, 0, 6.2832); ctx.fill();
-    }
+    /* One soft stamp, deepest at the stem and gone by the rim, with no step
+       anywhere in between. (It was five flat ellipses nested inside each
+       other, and beside a near trunk every one of their edges showed: rings
+       drawn on the snow.) As dark at the middle as the five were together. */
+    const ga = ctx.globalAlpha;
+    ctx.globalAlpha = ga * (1 - Math.pow(1 - pool, 5));
+    ctx.drawImage(poolSprite(), p.sx + wr*.06 - wr, p.sy + wry*.16 - wry, 2*wr, 2*wry);
+    ctx.globalAlpha = ga;
   }
 
   if(t.rock){
