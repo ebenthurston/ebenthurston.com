@@ -1676,6 +1676,7 @@ function drawLipBack(L){
     ctx.clip();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(groundCV, 0, 0, groundBlit[0], groundBlit[1]);
+    if(shadeOut) ctx.drawImage(shadeOut, 0, 0, shadeBlit[0], shadeBlit[1]);      // and the shadows that lie on it
   }
   ctx.restore();
 }
@@ -1957,6 +1958,8 @@ let gv = null, gHalf = null;
    which melts what steps are left. The snow's edge against the sky is cut at
    full size afterwards, so that stays sharp. */
 let groundCV = null, groundBlit = [0, 0];
+let shadeCV = null, shadeTmp = null, shadeOut = null, shadeBlit = [0, 0], SHADE_FILTER;
+let SHADE_RES = 0.75, SHADE_BLUR = 3.6;              // sheet pixels per screen point; blur radius in screen points
 const SOFT = 3;
 function drawGround(){
   ctx.fillStyle = rgb(HAZE);
@@ -1972,7 +1975,41 @@ function drawGround(){
   g.fillStyle = rgb(HAZE); g.fillRect(0, 0, sw, sh);
   g.setTransform(m.a*sc, m.b*sc, m.c*sc, m.d*sc, m.e*sc, m.f*sc);
   ctx = g;
-  try{ groundTone(); drawShadows(); drawLipShadows(); } finally { ctx = main; }
+  try{ groundTone(); } finally { ctx = main; }
+  /* The shadows go down on a sheet of their own: finer than the snow's, and
+     blurred a little before it is laid on. Drawn onto the snow's own small
+     canvas their edges were one of ITS pixels wide — and that canvas is put
+     on screen at three times the size, more on a phone, so along a slanting
+     edge you could count the steps. Blurring that canvas harder was no
+     answer: far shadows are streaks two of its pixels deep, and they simply
+     went. So: more pixels (a sheet at SHADE_RES of the screen's own), and
+     then a soft edge on top. (A blur moves with what it blurs: nothing here
+     slides against the hill.) */
+  const ss = SHADE_RES * W / CV.width;                 // device px -> shadow sheet px
+  const ssw = Math.ceil(CV.width * ss) + 1, ssh = Math.ceil(CV.height * ss) + 1;
+  if(!shadeCV){ shadeCV = document.createElement('canvas'); shadeTmp = document.createElement('canvas'); }
+  for(const c of [shadeCV, shadeTmp]) if(c.width !== ssw || c.height !== ssh){ c.width = ssw; c.height = ssh; }
+  const sg = shadeCV.getContext('2d'), tg = shadeTmp.getContext('2d');
+  sg.setTransform(1,0,0,1,0,0); sg.clearRect(0, 0, ssw, ssh);
+  sg.setTransform(m.a*ss, m.b*ss, m.c*ss, m.d*ss, m.e*ss, m.f*ss);
+  ctx = sg;
+  try{ drawShadows(); drawLipShadows(); } finally { ctx = main; }
+  const br = SHADE_BLUR * SHADE_RES;                   // the blur, in the sheet's pixels
+  if(SHADE_FILTER === undefined){ tg.filter = 'blur(1px)'; SHADE_FILTER = tg.filter === 'blur(1px)'; tg.filter = 'none'; }
+  if(SHADE_FILTER){
+    tg.setTransform(1,0,0,1,0,0); tg.clearRect(0, 0, ssw, ssh);
+    tg.filter = `blur(${br}px)`; tg.drawImage(shadeCV, 0, 0); tg.filter = 'none';
+    shadeOut = shadeTmp;
+  } else {
+    // no canvas filter here: the same sheet laid down nine times a pixel apart, twice over, adds up to much the same
+    for(const [src, dst, o] of [[shadeCV, tg, br * 0.6], [shadeTmp, sg, br * 1.2]]){
+      dst.setTransform(1,0,0,1,0,0); dst.clearRect(0, 0, ssw, ssh);
+      dst.globalCompositeOperation = 'lighter'; dst.globalAlpha = 1/9;
+      for(let i=-1;i<=1;i++) for(let j=-1;j<=1;j++) dst.drawImage(src, i*o, j*o);
+      dst.globalCompositeOperation = 'source-over'; dst.globalAlpha = 1;
+    }
+    shadeOut = shadeCV;
+  }
 
   main.save();
   groundPath(); main.clip();
@@ -1980,6 +2017,8 @@ function drawGround(){
   main.imageSmoothingEnabled = true; main.imageSmoothingQuality = 'high';
   main.drawImage(groundCV, 0, 0, sw / sc, sh / sc);
   groundBlit[0] = sw / sc; groundBlit[1] = sh / sc;
+  main.drawImage(shadeOut, 0, 0, ssw / ss, ssh / ss);
+  shadeBlit[0] = ssw / ss; shadeBlit[1] = ssh / ss;
   main.restore();
 }
 function groundTone(){
