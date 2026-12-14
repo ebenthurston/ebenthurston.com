@@ -2967,12 +2967,27 @@ function rigSetup(){
      the snow. Its shade stays down on the snow and falls away (see `h`). */
   const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.20 * e;
   const sl = slip + tw;
+  /* How the nose rides through a turn. Going straight it planes, sat back.
+     Tip the board onto an edge and the WHOLE of that edge goes in first —
+     the nose comes down and the rail meets the snow nearly at the tip. Dig
+     in deeper and the nose comes up again, higher than before, and the place
+     where the rail leaves the snow runs back down the board toward your
+     foot. So the float is set from where that place should be: far up the
+     rail when the turn starts, close to the foot when it is deep. (With the
+     nose held at one angle it went the other way: the deeper the edge, the
+     further UP the board the cut began.) */
+  const bank = clamp(S.turn*0.40, -.30, .30), dg = Math.abs(bank) / 0.30;
+  const fStraight = 0.17 + 0.06 * clamp(S.v / 20, 0, 1);
+  const sm = x => { x = clamp(x, 0, 1); return x*x*(3 - 2*x); };
+  const reach = lerp(0.36, ride === 'skis' ? 0.05 : 0.10, sm(dg / 0.6));            // how far ahead of the pivot the rail leaves the snow
+  const fTurn = Math.min(0.34, (ride === 'skis' ? 0.060 : 0.140) * 0.30 * dg / reach);
+  const float = lerp(fStraight, fTurn, sm(dg / 0.2));
   rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
-          bank: clamp(S.turn*0.40, -.30, .30),                  // and the board rolls onto its edge
+          bank,                                                 // and the board rolls onto its edge
           tip: 0.20 * e, flat: false, tuck: 0.15 * e,
           /* Deep snow, not hardpack: you ride it sat back, the tail sunk and
              the nose planing up out of it — more the faster you go. */
-          float: (0.17 + 0.06 * clamp(S.v / 20, 0, 1)) * (1 - e),
+          float: float * (1 - e),
           cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
           h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
           lift: Math.sin(S.bob) * 0.008 * (1 - e) + 0.15*e - 0.8*S.sq };
@@ -3134,7 +3149,7 @@ function railDitch(D){
     const bOut = a => lerp(D.hw(aT) + wT, D.hw(a0), (a - aT) / (a0 - aT));
     const at = (a, t) => snowPt(a, D.b0 + sd*lerp(D.hw(a) - 0.02, bOut(a), t));
     const strip = (t0, t1, al) => {
-      ctx.fillStyle = `rgba(70,104,170,${al * on * clamp(dig * 5, 0, 1)})`;
+      ctx.fillStyle = `rgba(70,104,170,${al * on * clamp((dig - 0.08) / 0.16, 0, 1)})`;
       ctx.beginPath();
       A.forEach((a, k) => { const q = at(a, t0); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
       for(let k=A.length-1;k>=0;k--){ const q = at(A[k], t1); ctx.lineTo(q[0], q[1]); }
