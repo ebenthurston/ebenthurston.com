@@ -844,7 +844,16 @@ function gatherVisible(){
       if(hMax < hEff) hEff = Math.max(0, hMax);
     }
     const p = screenOf(base);
-    const q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + hEff });
+    let q = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + hEff });
+    /* A tree stands still. Its top used to be projected on its own, which is
+       honest perspective and looked like anything but: under a camera pitched
+       down the hill the crown of a near tree is closer to the lens than its
+       foot, so as you came up on one it leaned out, fattened toward the top
+       and swung round as it went by — every tree you passed bent and twisted.
+       Now a tree is one rigid upright shape, sized by where its foot is and
+       nothing else: it grows as you approach and slides straight past.
+       (Boulders keep the true projection; they are too low for it to show.) */
+    if(!t.rock) q = { ...p, sy: p.sy - p.k * t.h * TREE_UP };
 
     const halfW = Math.max(p.k, q.k) * t.cr * 1.5 + 8;
     /* Gone only when ALL of it is past the edge. This used to ask whether
@@ -2481,6 +2490,7 @@ function buildTrees(){
   }
 }
 
+const TREE_UP = 0.9;                                 // screen height per metre of tree, in units of the scale at its foot
 function drawTree(t){
   const p = t.p, q = t.q, fogT = clamp(Math.pow(p.cz / S.drawDist, 1.45), 0, .94);
   /* The trunk axis in screen space — leaning back uphill, so it is no longer
