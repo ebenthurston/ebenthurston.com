@@ -40,6 +40,7 @@
     cursor:pointer;transition:background .2s}
   .bigbtn:hover{background:rgba(255,255,255,.24)}
   .how{color:rgba(232,241,251,.62);font-size:13px;line-height:1.55;margin:20px 0 0}
+  .how.tally{margin-top:6px;color:rgba(232,241,251,.46)}
   .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:18px 0 0}
   .chip{padding:9px 15px;min-height:40px;border-radius:999px;border:1px solid rgba(255,255,255,.22);
     background:transparent;color:rgba(232,241,251,.78);font-size:13px;cursor:pointer;
@@ -178,6 +179,12 @@ try{
   if(p.music === false) music = false;
   if(typeof p.full === 'boolean') full = p.full;
 }catch(e){}
+/* Points. Nothing is bought with them and nothing is lost; they are only a
+   quiet count of the snow you have ridden, kept between visits. */
+const BANK_KEY = 'powder2.points';
+let bank = 0, bankSaved = 0;
+try{ bank = bankSaved = Math.max(0, parseInt(localStorage.getItem(BANK_KEY), 10) || 0); }catch(e){}
+function saveBank(){ if(bank === bankSaved) return; try{ localStorage.setItem(BANK_KEY, String(bank)); bankSaved = bank; }catch(e){} }
 function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound, music, full })); }catch(e){} }
 
 function resize(){
@@ -258,6 +265,21 @@ function sfx(kind, pan, vol){              // 'whoosh' — something going by, c
       g.gain.setValueAtTime(.09*v,t); g.gain.exponentialRampToValueAtTime(.001,t+.45);
     }
     s.connect(f); f.connect(g); s.start(t);
+  }catch(e){}
+}
+/* A puff popping: one soft bell, in the key the music is in, and each one in
+   a row a step higher than the last. Into the music's own room when the music
+   is on, so it sits inside it; plain and quieter when it is not. */
+function chime(step){
+  if(!sound) return;
+  try{
+    const a = ac(), t = a.currentTime, f = semi(BELLS[clamp(step, 0, BELLS.length-1)]);
+    const wet = !!(mus && music), dest = wet ? mus.bells : a.destination, v = wet ? .034 : .020;
+    for(const [m, amp, d] of [[1, 1, 1.5], [2.01, .22, .7]]){
+      const o = a.createOscillator(), g = a.createGain(); o.frequency.value = f*m;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v*amp, t + .012); g.gain.exponentialRampToValueAtTime(.00002, t + d);
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + d + .05);
+    }
   }catch(e){}
 }
 function bedStop(){
@@ -610,6 +632,51 @@ function treeAt(i, j){
   return t;
 }
 
+/* ══ puffs ═══════════════════════════════════════════════════════════════
+   Something to gather on the way down, for anyone who would like the ride to
+   add up to a number: small clouds of powder hanging just off the snow, in
+   loose lines that slant a little across the hill. Ride through one and it
+   pops. The lines are nearly straight and the reach is generous on purpose:
+   the board turns lazily, and a line that wound like a slalom could be seen
+   but not followed. Miss one and nothing happens; there is always another line.
+   Like the trees they are a pure function of a cell, so nothing is stored
+   but which ones you have popped. */
+const PF_X = 38, PF_Z = 62;                          // one line at most per cell this size (m)
+const PF_D = 135;                                    // how far off they are drawn
+const PF_H = 1.05, PF_W = 0.86;                      // centre above the snow, and half-width (m)
+const PF_R = 2.1;                                    // how near your line has to pass
+const puffCache = new Map();
+function puffCell(ci, cj){
+  const key = ci + ',' + cj;
+  let c = puffCache.get(key);
+  if(c) return c;
+  c = [];
+  const z0 = cj * PF_Z;
+  if(z0 > 30 && rnd(ci, cj, 61) < 0.58){
+    const n = 6 + Math.floor(rnd(ci, cj, 62) * 4), gap = 6.2;
+    const A = 0.5 + 1.1*rnd(ci, cj, 63), lam = 60 + 30*rnd(ci, cj, 64), ph = rnd(ci, cj, 65) * 6.2832;
+    const lean = (rnd(ci, cj, 68) - .5) * 0.40;              // across the fall line, up to about 11 degrees either way
+    const cx = (ci + 0.22 + 0.56*rnd(ci, cj, 66)) * PF_X, zs = z0 + rnd(ci, cj, 67) * (PF_Z - (n-1)*gap - 3);
+    for(let k=0;k<n;k++){
+      const z = zs + k*gap, x = cx + lean*(k - (n-1)/2)*gap + A*Math.sin(6.2832 * k*gap / lam + ph);
+      const f = featNear(x, z);
+      if(f && featKeepsClear(f, x, z)) continue;             // not on a run-in, an edge or a landing
+      let ok = true;
+      for(let m=0;m<4 && ok;m++){                            // nor inside a tree
+        const t = treeAt(Math.floor(x/SP) + (m & 1), Math.floor(z/SP) + (m >> 1));
+        if(t && Math.hypot(t.x - x, t.z - z) < (t.rock ? t.tr + 1.3 : t.soft ? t.cr + 1.2 : t.cr*0.8 + 1.0)) ok = false;
+      }
+      if(!ok) continue;
+      c.push({ x, z, y: surfY(x, z), ph: rnd(ci, cj, 70 + k), popped: false });
+    }
+  }
+  if(puffCache.size > 260){                                  // the ones long behind you are never asked for again
+    for(const [k2, v] of puffCache){ const j = +k2.slice(k2.indexOf(',') + 1); if((j + 1) * PF_Z < S.z - 80) puffCache.delete(k2); }
+  }
+  puffCache.set(key, c);
+  return c;
+}
+
 /* ══ the light ════════════════════════════════════════════════════════════
    One low sun, ahead of you and off to the left. Everything that gives the
    snow its shape hangs off this: which rolls are bright and which are blue,
@@ -635,12 +702,13 @@ function steerInput(){
 
 function newRun(){
   SEED = (Math.random() * 99991) | 0;
-  featCache.clear(); fLi = fLj = 1e9;
+  featCache.clear(); fLi = fLj = 1e9; puffCache.clear();
   S = {
     x: 0, z: 0, yaw: 0, v: 3.5, turn: 0, y: 0, spd: 0,
     air: false, airT: 0, airH: 0, vy: 0, sq: 0, sqv: 0, ext: 0, airs: 0, lastAir: 0, lastAirAt: -9, rigRel: 0.158, rigLat: 0,
     eye:{ x: W/2, y: H*0.6, vx: 0, vy: 0 },
     dist: 0, t: 0, rt: 0, bob: 0, drawDist: DRAW_D,
+    pts: 0, gainN: 0, gainAt: -9, popAt: -9, popStep: 0,
     spray: [], flakes: [], hitKeys: new Set()
   };
   for(let i=0;i<46;i++) S.flakes.push({
@@ -701,6 +769,7 @@ addEventListener('keyup', e => {
 // Put the phone down, switch tabs, take a call: the field waits for you.
 document.addEventListener('visibilitychange', () => {
   if(document.hidden && mode === 'ride') pause();
+  if(document.hidden) saveBank();
   // and goes quiet: no music from a phone in a pocket
   try{ if(AC) document.hidden ? AC.suspend() : AC.resume(); }catch(e){}
 });
@@ -737,6 +806,7 @@ function screenOf(c){
 }
 
 let visible = [];               // trees in frame this tick, far → near
+let puffsVis = [];              // and the puffs, likewise
 let lips = [];                  // the edges of jumps and drops in frame, far → near
 /* Everything whose SHADOW can be seen, which is not the same as everything
    that can be. The shadows run a couple of tree-heights back toward you, so a
@@ -807,6 +877,35 @@ function gatherVisible(){
   }
   visible.sort((a,b) => b.p.cz - a.p.cz);
   gatherLips();
+  gatherPuffs();
+}
+function gatherPuffs(){
+  puffsVis.length = 0;
+  const lat = PF_D * ((W/2) / F * 1.14 + 0.12) + 6;
+  const j0 = Math.floor((S.z - 6) / PF_Z), j1 = Math.floor((S.z + PF_D) / PF_Z);
+  const i0 = Math.floor((S.x - lat) / PF_X), i1 = Math.floor((S.x + lat) / PF_X);
+  for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) for(const p of puffCell(i, j)){
+    if(p.popped) continue;
+    const base = projRaw(p.x, p.y, p.z);
+    if(base.cz < 0.55 || base.cz > PF_D) continue;
+    const up = PF_H + Math.sin(S.t*1.5 + p.ph*6.2832) * 0.05;      // they breathe a little
+    const vz = -(base.cy + up)*cam.sp + base.cz*cam.cp;            // depth through the lens
+    if(vz < 0.5) continue;
+    const g = screenOf(base), c = screenOf({ cz: base.cz, cx: base.cx, cy: base.cy + up });
+    const R = c.k * PF_W;
+    if(c.sx + R*1.4 < -60 || c.sx - R*1.4 > W + 60 || c.sy - R > H + 80) continue;
+    let clipY;
+    const oy = occY(g.sx, g.cz);                                   // behind a nearer roll of the hill?
+    if(oy < 1e8 && g.sy > oy + 2){
+      if(c.sy - R*0.8 > oy + 1) continue;
+      clipY = oy + 1;
+    }
+    // in from the distance gradually, and out past your shoulder the same way: never all at once
+    const a = clamp((PF_D - base.cz) / 34, 0, 1) * clamp((vz - 0.5) / 0.6, 0, 1);
+    if(a < 0.02) continue;
+    puffsVis.push({ p, g, c, R, clipY, cz: base.cz, a });
+  }
+  puffsVis.sort((a, b) => b.cz - a.cz);
 }
 /* The edge of each jump and drop, as a line of points along its lip. The mesh
    the snow is painted with is far too coarse to hold a one-metre face, so the
@@ -1130,6 +1229,7 @@ function update(dt){
 
   if(mode !== 'ride'){ updateFx(dt); return; }
   S.rt += dt; hintT += dt;
+  if(S.rt - (S.bankAt || 0) > 5){ S.bankAt = S.rt; saveBank(); }      // a closed tab keeps what it earned
 
   /* ── 2. the board goes where the eye goes ────────────────────────────────
      The true angle to the gaze through the lens, not a pixel offset. Turns are
@@ -1202,6 +1302,7 @@ function update(dt){
         const n = Math.round(clamp(10 + imp*4.5, 12, 40));
         puff(-1, n); puff(1, n);
         sfx('land', 0, clamp(imp / 8, .35, 1));
+        gain(Math.round(S.airT));                      // air is worth a little: one a second
       }
     }
   }
@@ -1234,7 +1335,44 @@ function update(dt){
   }
   if(S.hitKeys.size > 400) S.hitKeys.clear();
 
+  /* ── 5. puffs ────────────────────────────────────────────────────────────
+     One pops as the nose of the board reaches it, a board-length ahead of
+     your feet, so you see it go. */
+  if(!(S.air && S.y - surfY(S.x, S.z) > 0.9)){
+    const sy = Math.sin(S.yaw), cy = Math.cos(S.yaw);
+    const j0 = Math.floor((S.z - 4) / PF_Z), j1 = Math.floor((S.z + 5) / PF_Z);
+    const i0 = Math.floor((S.x - 5) / PF_X), i1 = Math.floor((S.x + 5) / PF_X);
+    for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++) for(const p of puffCell(i, j)){
+      if(p.popped) continue;
+      const dx = p.x - S.x, dz = p.z - S.z, fwd = dx*sy + dz*cy;
+      if(fwd > 1.7 || fwd < -1.5 || Math.abs(dx*cy - dz*sy) > PF_R) continue;
+      p.popped = true;
+      S.popStep = S.rt - S.popAt < 1.4 ? Math.min(S.popStep + 1, BELLS.length - 1) : 0;
+      S.popAt = S.rt;
+      chime(S.popStep);
+      gain(1);
+      const q = proj(p.x, p.y + PF_H, p.z);
+      if(q){ const o = rollPt(q.sx, q.sy); burst(o.x, o.y, q.k * PF_W); } else burst(W/2, H*0.86, 60);
+    }
+  }
+
   updateFx(dt);
+}
+function gain(n){
+  if(n <= 0) return;
+  S.pts += n; bank += n;
+  S.gainN = (S.rt - S.gainAt < 1.3 ? S.gainN : 0) + n; S.gainAt = S.rt;
+}
+function burst(x, y, R){                             // a puff coming apart
+  R = clamp(R, 14, 120);
+  for(let i=0;i<14;i++){
+    const an = Math.random() * 6.2832, sp = (0.6 + Math.random()) * R * 2.4;
+    S.spray.push({
+      x: x + Math.cos(an)*R*0.35, y: y + Math.sin(an)*R*0.25,
+      vx: Math.cos(an)*sp, vy: Math.sin(an)*sp*0.7 + R*2.2 - 60,
+      r: R * (0.10 + Math.random()*0.16), life: .30 + Math.random()*.35, age: 0
+    });
+  }
 }
 
 function segDist(x1,z1,x2,z2,px,pz){
@@ -1425,9 +1563,10 @@ function render(){
   drawGround();          // the snow's tone and the shadows lying on it, laid down soft (see drawGround)
   drawDrift();
   drawSparkle();
-  let li = 0;
+  let li = 0, pi = 0;
   for(const t of visible){
     while(li < lips.length && lips[li].cz >= t.p.cz) drawLip(lips[li++]);
+    while(pi < puffsVis.length && puffsVis[pi].cz >= t.p.cz) drawPuff(puffsVis[pi++]);
     const a = ghost(t);
     if(a < 0.02) continue;
     if(a < 1){
@@ -1442,6 +1581,7 @@ function render(){
     } else drawTree(t);
   }
   while(li < lips.length) drawLip(lips[li++]);
+  while(pi < puffsVis.length) drawPuff(puffsVis[pi++]);
   drawFlakes();
 
   ctx.restore();
@@ -2278,6 +2418,54 @@ function drawFlakes(){
 /* One soft white blob, drawn once and stamped wherever something should have
    no edge: thrown powder, high cloud. A hard-edged disc is a bubble; powder is
    a cloud that swells and thins. */
+/* A puff: a few soft lobes of white, blue underneath where the sky lights it
+   and the sun does not, and its own small shadow on the snow — which is most
+   of what lifts it off the white behind it. */
+let puffCV = null, puffShCV = null;
+function puffShade(){                                // its shadow: soft all the way round, it is a cloud's
+  if(puffShCV) return puffShCV;
+  puffShCV = document.createElement('canvas'); puffShCV.width = puffShCV.height = 64;
+  const g = puffShCV.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, 'rgba(70,104,170,1)'); rg.addColorStop(.45, 'rgba(70,104,170,.8)'); rg.addColorStop(1, 'rgba(70,104,170,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  return puffShCV;
+}
+function puffSprite(){
+  if(puffCV) return puffCV;
+  puffCV = document.createElement('canvas'); puffCV.width = 160; puffCV.height = 120;
+  const g = puffCV.getContext('2d');
+  for(const [x, y, rad] of [[80, 66, 40], [50, 76, 28], [112, 74, 30], [64, 48, 26], [98, 50, 24]]){
+    const rg = g.createRadialGradient(x, y, 0, x, y, rad);
+    rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(.62, 'rgba(255,255,255,.96)');
+    rg.addColorStop(.86, 'rgba(255,255,255,.42)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(x - rad, y - rad, 2*rad, 2*rad);
+  }
+  g.globalCompositeOperation = 'source-atop';
+  const lg = g.createLinearGradient(40, 24, 96, 108);       // lit from up and to the left, like everything else
+  lg.addColorStop(0, 'rgba(255,252,240,1)'); lg.addColorStop(.36, 'rgba(250,251,253,1)');
+  lg.addColorStop(.60, 'rgba(198,214,240,1)'); lg.addColorStop(.82, 'rgba(138,166,218,1)'); lg.addColorStop(1, 'rgba(112,142,204,1)');
+  g.fillStyle = lg; g.fillRect(0, 0, 160, 120);
+  return puffCV;
+}
+function drawPuff(q){
+  const sp = puffSprite(), p = q.p;
+  const haze = 1 - 0.45 * clamp(q.cz / PF_D, 0, 1);         // thins into the distance like the rest
+  ctx.save();
+  if(q.clipY !== undefined){ ctx.beginPath(); ctx.rect(-340, -340, W + 680, q.clipY + 340); ctx.clip(); }
+  /* The shade sits straight under it, not where this low sun would really
+     throw it (two or three metres off, toward you): out there it was a blue
+     disc the size of the board sliding about by your feet as each puff came
+     in. Under the puff it does its one job, which is to say the puff floats. */
+  { const sh = q.g, near = clamp((q.cz - 2.5) / 5, 0, 1);
+    const rx = sh.k * PF_W * 0.95, ry = Math.max(0.9, rx * clamp(EYE / Math.hypot(EYE, sh.cz), 0.07, 0.34));
+    ctx.globalAlpha = q.a * haze * 0.42 * near;
+    if(near > 0.02) ctx.drawImage(puffShade(), sh.sx - rx, sh.sy - ry, 2*rx, 2*ry); }
+  const w = q.R * 2.5, h = w * 0.75;
+  ctx.globalAlpha = q.a * haze;
+  ctx.drawImage(sp, q.c.sx - w/2, q.c.sy - h*0.56, w, h);
+  ctx.restore();
+}
+
 let softCV = null;
 function softSprite(){
   if(softCV) return softCV;
@@ -2614,7 +2802,26 @@ function drawHUD(){
   const showAir = S.air ? clamp((S.airT - 0.25) / 0.2, 0, 1) : clamp(1 - (S.rt - S.lastAirAt - 1.2) / 0.8, 0, 1);
   if(showAir > 0 && (S.air || S.lastAir > 0.45)){
     ctx.fillStyle = `rgba(255,255,255,${.78 * showAir})`;
-    ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + 40*u);
+    ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + 59*u);
+  }
+  // points: a small puff and a number, that lifts a touch when it grows
+  if(S.pts > 0){
+    const since = S.rt - S.gainAt, lift = Math.exp(-since / 0.22);
+    const py = y + 40*u;
+    ctx.fillStyle = `rgba(255,255,255,${.66 + .30*lift})`;
+    ctx.beginPath();
+    for(const [ox, oy, rr] of [[6.6, 6.6, 3.7], [2.9, 8.4, 2.7], [10.6, 8.5, 2.9]]){
+      ctx.moveTo(x + (ox + rr)*u, py + oy*u);
+      ctx.arc(x + ox*u, py + oy*u, rr*u, 0, 6.2832);
+    }
+    ctx.fill();
+    ctx.font = `${lift > .3 ? 500 : 400} ${12.5*u}px ${SANS}`;
+    const txt = S.pts.toLocaleString();
+    ctx.fillText(txt, x + 19*u, py);
+    if(since < 1.3){
+      ctx.fillStyle = `rgba(255,255,255,${.7 * clamp((1.3 - since) / 0.5, 0, 1)})`;
+      ctx.fillText('+' + S.gainN, x + 26*u + ctx.measureText(txt).width, py - 3*u*clamp(since / 0.4, 0, 1));
+    }
   }
 
   // thumbs: a soft glow under the side you are holding, so the screen answers
@@ -2653,12 +2860,14 @@ function cardHTML(){
       + (innerHeight > innerWidth ? '<br>Turn your phone sideways for the widest view.' : '')
     : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Space to pause.';
   const body = started
-    ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you. It is still there when you are ready.</p>
+    ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you${S.pts ? `, and ${S.pts.toLocaleString()} point${S.pts === 1 ? '' : 's'}` : ''}. It is still there when you are ready.</p>
        <button class="bigbtn" id="goBtn">Keep riding</button>`
     : `<p>A wide-open field, a low sun, and nowhere to be.<br>Turn when you feel like it.</p>
        <button class="bigbtn" id="goBtn">Drop in</button>`;
+  const tally = bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
+                         : '<div class="how tally">Pop the little puffs of snow as you go, if you like. Air counts too.</div>';
   return `<h1>POWDER</h1>${body}
-    <div class="how">${how}</div>
+    <div class="how">${how}</div>${tally}
     <div class="row">
       <button class="chip" id="rideBtn">${ride === 'skis' ? 'Skis' : 'Snowboard'}</button>
       ${ride === 'board' ? `<button class="chip" id="stanceBtn">${stance === 'goofy' ? 'Goofy' : 'Regular'}</button>` : ''}
@@ -2711,6 +2920,7 @@ function pause(){
   if(mode !== 'ride') return;
   mode = 'menu';
   bedStop(); musicLevel(.6); ctl.touches.clear(); ctl.kl = ctl.kr = false;
+  saveBank();
   try{ if(wake){ wake.release(); wake = null; } }catch(e){}
   showCard();
 }
