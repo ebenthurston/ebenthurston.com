@@ -2162,7 +2162,7 @@ let gv = null, gHalf = null;
    full size afterwards, so that stays sharp. */
 let groundCV = null, groundBlit = [0, 0];
 let shadeCV = null, shadeTmp = null, shadeOut = null, shadeBlit = [0, 0], SHADE_FILTER;
-let SHADE_RES = 0.75, SHADE_BLUR = 3.6;              // sheet pixels per screen point; blur radius in screen points
+let SHADE_RES = 0.75, SHADE_BLUR = 4.8;              // sheet pixels per screen point; blur radius in screen points
 const SOFT = 3;
 function drawGround(){
   ctx.fillStyle = rgb(HAZE);
@@ -2336,13 +2336,28 @@ const SHDX = SHX / SHLEN, SHDZ = SHZ / SHLEN;
 function shadowSamples(t, NS){
   const low = t.rock, prof = low ? SH_LOW : SH_TREE, L = t.h * SH_K, out = [];
   const wv = q => q[1] < 0 ? t.tr*1.3 : t.cr * q[1] * (t.rock ? 1.15 : 0.92);
+  /* A fir is tiers of boughs, and so is its shadow: each tier widest at its
+     own foot and tucking in toward the next, some standing well out and some
+     hardly at all, and the two sides never the same. (It was one smooth
+     taper: the shadow of a cone.) Every tree has its own count of tiers and
+     its own pattern, fixed to the tree. Close in only — beyond about fifty
+     metres a shadow is too small on screen for its edge to say anything, and
+     it stays the plain taper. */
+  const jag = low || t.scz === undefined ? 0 : clamp((48 - t.scz) / 18, 0, 1);
+  const nT = 5 + Math.floor(t.tint * 5), sd = t.tint * 91.7;      // (few and bold: finer than this and the soft edge swallows them)
+  const tier = (c, side) => {
+    const q = c * nT + side * 0.37 + sd, i = Math.floor(q);
+    const h = Math.sin(i * 12.9898 + side * 4.1 + sd * 7.23) * 43758.5453, a = 0.30 + 0.85 * (h - Math.floor(h));
+    return 0.62 + a * (1 - (q - i));
+  };
   for(let n=0;n<=NS;n++){
-    const s = n / NS;
+    const s = n / NS, cr = jag ? (s - 0.17) / 0.83 : -1;
     let m = 0; while(m < prof.length-2 && prof[m+1][0] < s) m++;
     const pa = prof[m], pb = prof[m+1], u = clamp((s - pa[0]) / (pb[0] - pa[0]), 0, 1);
     const x = t.x + SHDX*L*s, z = t.z + SHDZ*L*s, y = surfY(x, z) + 0.03;
     const c = projRaw(x, y, z);
     out.push({ x, y, z, s, w: lerp(wv(pa), wv(pb), u),
+               jl: cr > 0 ? 1 + (tier(cr, 1) - 1) * jag : 1, jr: cr > 0 ? 1 + (tier(cr, 2) - 1) * jag : 1,
                gy: -SHDZ*surfDx(x, z) + SHDX*surfDz(x, z),
                hid: c.cz > 0.6 && groundHidden(screenOf(c)) });
   }
@@ -2361,9 +2376,10 @@ function shadowPath(sm, grow){
        width on the very tip. While shadows ran twice too long their tips lay
        off the bottom of the frame; at their true length they land on the
        snow in front of you, and that width was a box on the end of each.) */
-    const w = m.w * grow + (grow - 1) * 7 * m.s * (1 - m.s*m.s*m.s);
-    const l = projRaw(m.x + SHDZ*w, m.y - m.gy*w, m.z - SHDX*w);
-    const r = projRaw(m.x - SHDZ*w, m.y + m.gy*w, m.z + SHDX*w);
+    const soft = (grow - 1) * 7 * m.s * (1 - m.s*m.s*m.s);
+    const wl = m.w * m.jl * grow + soft, wr = m.w * m.jr * grow + soft;
+    const l = projRaw(m.x + SHDZ*wl, m.y - m.gy*wl, m.z - SHDX*wl);
+    const r = projRaw(m.x - SHDZ*wr, m.y + m.gy*wr, m.z + SHDX*wr);
     if(pl && !phid && !m.hid){
       const quad = [pl, pr, r, l];
       let n = 0;
@@ -2388,7 +2404,7 @@ function shadowPath(sm, grow){
    strength to fake a soft edge, and every nest showed as a line running the
    length of the shadow. The softness now comes from where they are drawn:
    onto the small ground canvas, which is enlarged with smoothing. */
-const SH_BANDS = [[0, 50, .34, 18, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .15, 4, 1]];
+const SH_BANDS = [[0, 50, .34, 40, 1.05], [50, 100, .25, 8, 1.03], [100, 170, .15, 4, 1]];   // (40 slices close in: enough to carry the tiers)
 function drawShadows(){
   for(const [d0, d1, a, NS, grow] of SH_BANDS){
     const list = [];
