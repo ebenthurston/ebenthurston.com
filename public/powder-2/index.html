@@ -3049,15 +3049,11 @@ const railUp = sd => clamp(-sd * rig.bank / 0.30, -1, 1);       // +1: this rail
    tilted back first.) */
 /* The board's shadow, drawn into the same sheet as the trees' and in the same
    blue: one sun, one shade. All of it falls AWAY from the sun and none of it
-   toward it —
-     · the part of the board that is clear of the snow throws its outline
-       down the light, as a tree does: the floating nose, and in a turn the
-       lifted rail, which rides higher and so throws further;
-     · and where a rail is dug in on the far side from the sun, the snow it
-       has pressed down lies in the board's shade: a narrow dark strip along
-       that rail, as wide as the cut is deep.
-   A rail dug in on the SUN's side shows nothing dark. (It used to: a band
-   darker than any tree's shadow, lying toward the sun, every left turn.) */
+   toward it: the part of the board that is clear of the snow throws its
+   outline down the light, as a tree does — the floating nose, and in a turn
+   the lifted rail, which rides higher and so throws further.
+   The cut a dug-in rail makes is not here: that is a thing in the snow, not a
+   shadow thrown across it, and is drawn sharp (railDitch). */
 function drawBoardShadow(){
   rigSetup();
   const on = 1 - clamp(S.ext * 2.5, 0, 1);
@@ -3073,7 +3069,6 @@ function drawBoardShadow(){
     pts.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]));
     ctx.closePath();
   };
-  const across = sr*rig.cs - sf*rig.sn;                    // how far the light carries across the board, per metre of height: + to its right
   ctx.fillStyle = `rgba(70,104,170,${SH_BANDS[0][2] * 1.08 * on})`;
   ctx.beginPath();
   for(const D of boardDecks()){
@@ -3096,14 +3091,6 @@ function drawBoardShadow(){
         prev = row;
       }
     }
-    for(const sd of [-1, 1]){
-      const dig = Math.max(0, -railUp(sd)), far = clamp(sd * across / 0.5, 0, 1);    // dug in, and on the side the light is going to
-      if(dig * far < 0.02) continue;
-      const A = railA(D.tip), gap = a => railTaper(a, D.tip) * 0.036 * dig * far * Math.min(Math.abs(across), 1.8) * (D.slim ? 0.55 : 1);
-      const inn = A.map(a => deckPt(a, D.b0 + sd*(D.hw(a) - 0.02), 0));
-      const out = A.map(a => snowPt(a, D.b0 + sd*(D.hw(a) + gap(a))));
-      add(inn.concat(out.reverse()));
-    }
   }
   ctx.fill();
 }
@@ -3111,6 +3098,44 @@ function drawBoardShadow(){
    cuts loose goes under the base and out this side — a soft white bank of it
    against the rail, and spray leaving from there (see updateFx: the rail's
    place on screen is handed to it here). */
+/* The rail you are turning on cuts a ditch: a narrow slot in the snow right
+   against that edge, whichever way you turn, with a little shade in it.
+   What makes it a ditch and not a grey mark on the snow —
+     · it is NARROW, a few centimetres, and no darker than a tree's shadow
+       where two of them cross (it was a hand wide and darker than anything
+       else in the picture: a patch of grey snow);
+     · its edges are sharp: it is drawn here, on the snow under the board,
+       not in the shadow sheet, which blurs whatever goes into it;
+     · and the shade lies on the side of it the sun cannot reach — hard
+       against the outer wall when the sun is beyond that wall, hard against
+       the board when the board is what stands in the light. */
+function railDitch(D){
+  const on = 1 - clamp(S.ext * 2.5, 0, 1);
+  if(on < 0.02) return;
+  const sf = SHDX*cam.sy + SHDZ*cam.cy, sr = SHDX*cam.cy - SHDZ*cam.sy, across = sr*rig.cs - sf*rig.sn;     // + : the light is travelling to the board's right
+  for(const sd of [-1, 1]){
+    const dig = Math.max(0, -railUp(sd));
+    if(dig < 0.02) continue;
+    /* Only where the rail really is under the snow, and as wide as it is deep
+       there: deepest back by your foot, running out to nothing where the
+       nose lifts clear. (Run the whole length of the rail, the forward end
+       of it lay on the snow BELOW the floating nose and showed past it — a
+       pale card tucked under the board.) */
+    const A = []; for(let a = 0.06; a <= D.tip; a += 0.03) A.push(a);
+    const wide = a => Math.min(0.06, 1.25 * Math.max(0, -deckH(a, D.b0 + sd*D.hw(a), 0))) * Math.min(1, dig * 2.5) * (D.slim ? 0.6 : 1);
+    if(!A.some(a => wide(a) > 0.004)) continue;
+    const at = (a, t) => snowPt(a, D.b0 + sd*(D.hw(a) - 0.02 + (wide(a) + (wide(a) > 0 ? 0.02 : 0)) * t));
+    const strip = (t0, t1, al) => {
+      ctx.fillStyle = `rgba(70,104,170,${al * on * clamp(dig * 5, 0, 1)})`;
+      ctx.beginPath();
+      A.forEach((a, k) => { const q = at(a, t0); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+      for(let k=A.length-1;k>=0;k--){ const q = at(A[k], t1); ctx.lineTo(q[0], q[1]); }
+      ctx.closePath(); ctx.fill();
+    };
+    strip(0, 1, 0.30);
+    if(sd * across < 0) strip(0.45, 1, 0.28); else strip(0, 0.55, 0.28);
+  }
+}
 /* The lifted rail throws snow: flying grains, off the edge and outward (see
    updateFx), and nothing else. There was a soft white bank drawn against that
    rail as well — white on white snow, so the only thing it ever showed
@@ -3313,6 +3338,7 @@ function drawSnowboard(){
   const F0 = RIG_FOOT, TIP = F0 + 0.64, WIDE = F0 + 0.40;      // a long nose ahead of the binding
   const hw = a => 0.127 + 0.021 * clamp(a/WIDE, 0, 1)**2;
   deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.022, 0.02, 0.012, du));          // in the air: its shade, left behind on the snow
+  railDitch(boardDecks()[0]);
   railSpray(boardDecks()[0]);
   const D = deckOf();
   const t0 = deckPt(F0 - 0.1, 0, 0), t1 = deckPt(TIP, 0, 0.05);
@@ -3392,6 +3418,7 @@ function drawSkis(){
   for(const side of [-1, 1]){
     const b0 = side * 0.135, F0 = RIG_FOOT + Math.max(0, side * turn) * 0.07, TIP = F0 + 0.92;
     deckShade(du => deckOutline(-0.2, TIP - 0.2, TIP, () => 0.076, 0.03, b0 + 0.010, du));
+    railDitch(boardDecks()[side < 0 ? 0 : 1]);
     railSpray(boardDecks()[side < 0 ? 0 : 1]);
     const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, 0.07);
     const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
