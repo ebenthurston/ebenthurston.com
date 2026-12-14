@@ -3114,7 +3114,7 @@ function drawBoardShadow(){
    against the rail, and spray leaving from there (see updateFx: the rail's
    place on screen is handed to it here). */
 /* The rail you are turning on cuts a ditch: a narrow slot in the snow right
-   against that edge, whichever way you turn, with a little shade in it.
+   against that edge, with a little shade in it when the sun is on that side.
    What makes it a ditch and not a grey mark on the snow —
      · it is NARROW, a few centimetres, and no darker than a tree's shadow
        where two of them cross (it was a hand wide and darker than anything
@@ -3127,9 +3127,17 @@ function drawBoardShadow(){
 function railDitch(D){
   const on = 1 - clamp(S.ext * 2.5, 0, 1);
   if(on < 0.02) return;
+  const across = (SHDX*cam.cy - SHDZ*cam.sy)*rig.cs - (SHDX*cam.sy + SHDZ*cam.cy)*rig.sn;    // the light's travel across the board: + is toward its right
   for(const sd of [-1, 1]){
     const dig = Math.max(0, -railUp(sd));
-    if(dig < 0.02) continue;
+    /* Only on the SUN's side. The wall of the cut stands outside the rail and
+       faces the board: with the sun beyond it, that wall is in its own shade
+       and the cut is dark; with the sun on the board's other side it shines
+       straight onto that wall, and a lit wall of snow is white on white —
+       there is nothing to draw. (Eased over a few degrees of heading, so it
+       does not switch as you swing across the sun's line.) */
+    const shade = clamp(-sd * across / 0.25, 0, 1);
+    if(dig < 0.02 || shade < 0.02) continue;
     /* Only where the rail really is under the snow, and as wide as it is deep
        there: deepest back by your foot, running out to nothing where the
        nose lifts clear. (Run the whole length of the rail, the forward end
@@ -3149,7 +3157,7 @@ function railDitch(D){
     const bOut = a => lerp(D.hw(aT) + wT, D.hw(a0), (a - aT) / (a0 - aT));
     const at = (a, t) => snowPt(a, D.b0 + sd*lerp(D.hw(a) - 0.02, bOut(a), t));
     const strip = (t0, t1, al) => {
-      ctx.fillStyle = `rgba(70,104,170,${al * on * clamp((dig - 0.08) / 0.16, 0, 1)})`;
+      ctx.fillStyle = `rgba(70,104,170,${al * on * shade * clamp((dig - 0.08) / 0.16, 0, 1)})`;
       ctx.beginPath();
       A.forEach((a, k) => { const q = at(a, t0); k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
       for(let k=A.length-1;k>=0;k--){ const q = at(A[k], t1); ctx.lineTo(q[0], q[1]); }
