@@ -786,7 +786,7 @@ function steerInput(){
    far trees do: the fall looked like it was travelling with you.
    Each layer: [wide, down the hill, deep, how far behind you it starts, how
    far below your eye, nearest and farthest it is drawn, share of the flakes]. */
-const FK_L = [ [16, 10, 6, 1, 2.4, 0.8, 6.5, 0.40], [34, 20, 10, 3, 3, 5.5, 14.5, 0.40], [56, 30, 18, 5, 3, 13, 25, 0.20] ];
+const FK_L = [ [16, 10, 6, 1, 2.4, 0.06, 6.5, 0.40], [34, 20, 10, 3, 3, 5.5, 14.5, 0.40], [56, 30, 18, 5, 3, 13, 25, 0.20] ];
 let FK_GROUND = -1e9;                               // the snow under you, as a height above the hill's plane (set each frame)
 function makeFlakes(){
   const [n] = wxOf().flakes, snow = weather === 'snow';
@@ -3356,15 +3356,33 @@ function drawFlakes(){
   const TAU = 1/32, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0;
   const B = FLK || (FLK = Array.from({ length: FK_W.length }, () => [])), sum = new Float32Array(FK_W.length);
   for(const L of B) L.length = 0;
+  /* The ones that come straight at your face. A flake on your line hardly
+     moves across the frame at all — it just grows — and all of that growing
+     happens at the very end: twice the size at half the distance, so from a
+     metre out it swells from a coin to the width of your hand and is gone,
+     in about four frames at a cruise. That last rush is the whole feeling of
+     snow flying into your face, and it was missing: flakes stopped growing
+     at one size and were dropped 80 cm out. Now they are followed right in,
+     to a hand's breadth from your eyes, at their true size — and, as
+     anything that close is out of focus, they are soft and go thin as they
+     swell, so what crosses you is a pale blur, not a white plate.
+     FACE collects them; everything smaller goes into the strokes as before. */
+  const FACE = [], cp = cam.cp, sp = cam.sp;
+  const at = c => {                                      // through the lens, with no limit on how near (screenOf stops growing things at 45 cm)
+    const z = -c.cy*sp + c.cz*cp; if(z < 0.07) return null;
+    const k = F / z; return { sx: W/2 + c.cx*k, sy: H/2 - (c.cy*cp + c.cz*sp)*k, k };
+  };
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
-    const s = screenOf(c);
-    if(s.sx < -40 || s.sx > W+40 || s.sy < -40 || s.sy > H+40) continue;
-    const d = Math.min(21, f.r * 0.042 * s.k) * c.ease;                 // its width on screen; eased in at the far end of its layer's reach
+    const s = at(c); if(!s) continue;
+    const d = f.r * 0.042 * s.k * c.ease;                // its width on screen; eased in at the far end of its layer's reach
     if(d < 0.6) continue;
-    // where it stood against you a frame ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
-    const q = screenOf({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
-                         cz: Math.max(0.5, c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU) });
+    const m = 40 + d;
+    if(s.sx < -m || s.sx > W+m || s.sy < -m || s.sy > H+m) continue;
+    // where it stood against you a moment ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
+    const q = at({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
+                   cz: c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU }) || s;
+    if(d > 20){ FACE.push(q.sx, q.sy, s.sx, s.sy, d); continue; }
     const b = d < 0.95 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : d < 14 ? 6 : 7;
     B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
@@ -3381,6 +3399,17 @@ function drawFlakes(){
     ctx.stroke();
   }
   ctx.lineCap = 'butt';
+  if(FACE.length){                                       // the blurs in your face: a soft blob, smeared a little along its path
+    const sp2 = softSprite();
+    for(let i=0;i<FACE.length;i+=5){
+      const d = Math.min(FACE[i+4], H * 0.9), dd = d * 1.9;            // (the blob's soft rim is most of its picture: drawn at about twice its solid width)
+      const a = clamp(0.66 * Math.pow(20 / d, 0.5), 0.10, 0.66);
+      const dx = FACE[i+2] - FACE[i], dy = FACE[i+3] - FACE[i+1], n = Math.hypot(dx, dy) > d * 0.5 ? 3 : 1;
+      ctx.globalAlpha = a / (n === 3 ? 1.9 : 1);
+      for(let q=0;q<n;q++){ const u = n === 1 ? 1 : 0.35 + 0.325*q; ctx.drawImage(sp2, FACE[i] + dx*u - dd/2, FACE[i+1] + dy*u - dd/2, dd, dd); }
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 const FK_W = [0.8, 1.2, 1.9, 3.0, 4.8, 7.5, 11.5, 17], FK_A = [.40, .62, .80, .86, .84, .76, .64, .50];      // the sizes flakes are drawn at, and how solid
 let FLK = null;
