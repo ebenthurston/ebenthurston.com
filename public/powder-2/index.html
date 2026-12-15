@@ -3276,19 +3276,25 @@ function drawFlakes(){
      three fixed widths by layer, so the far ones were as plain as the near
      and the whole fall sat on the glass.) Drawn in a handful of strokes,
      one per size. */
-  const TAU = 1/60, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0;
+  /* How long a moment each flake's mark covers. One frame — a sixtieth —
+     is the literal answer and it undersells the speed: the eye holds an
+     image for two or three times that, which is why fast snow looks like
+     streaks to a rider and like dots to a fast camera. So: about a
+     thirtieth of a second. At a walk they are still dots; at speed the
+     near ones are lines an inch or two long, and that length is the speed. */
+  const TAU = 1/32, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0;
   const B = FLK || (FLK = Array.from({ length: FK_W.length }, () => [])), sum = new Float32Array(FK_W.length);
   for(const L of B) L.length = 0;
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
     const s = screenOf(c);
     if(s.sx < -40 || s.sx > W+40 || s.sy < -40 || s.sy > H+40) continue;
-    const d = Math.min(17, f.r * 0.034 * s.k) * c.ease;                 // its width on screen; eased in at the far end of its layer's reach
+    const d = Math.min(21, f.r * 0.042 * s.k) * c.ease;                 // its width on screen; eased in at the far end of its layer's reach
     if(d < 0.6) continue;
     // where it stood against you a frame ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
     const q = screenOf({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
                          cz: Math.max(0.5, c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU) });
-    const b = d < 0.95 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : 6;
+    const b = d < 0.95 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : d < 14 ? 6 : 7;
     B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
   /* White — which a flake is. It only shows because the storm's own light is
@@ -3298,13 +3304,14 @@ function drawFlakes(){
   for(let b=0;b<FK_W.length;b++){
     const L = B[b]; if(!L.length) continue;
     const w = FK_W[b], len = sum[b] / (L.length / 4);    // how long this size's dashes are running, on the whole
-    ctx.strokeStyle = `rgba(255,255,255,${FK_A[b] / (1 + len / (w * 7))})`; ctx.lineWidth = w; ctx.beginPath();
+    // (the fast ones used to fade a good deal more than this: the flakes that showed your speed best were the ones you could least see)
+    ctx.strokeStyle = `rgba(255,255,255,${FK_A[b] / (1 + len / (w * 16))})`; ctx.lineWidth = w; ctx.beginPath();
     for(let i=0;i<L.length;i+=4){ ctx.moveTo(L[i], L[i+1]); ctx.lineTo(L[i+2] + 0.01, L[i+3]); }
     ctx.stroke();
   }
   ctx.lineCap = 'butt';
 }
-const FK_W = [0.8, 1.2, 1.9, 3.0, 4.8, 7.5, 12], FK_A = [.40, .62, .80, .86, .82, .72, .58];      // the sizes flakes are drawn at, and how solid
+const FK_W = [0.8, 1.2, 1.9, 3.0, 4.8, 7.5, 11.5, 17], FK_A = [.40, .62, .80, .86, .84, .76, .64, .50];      // the sizes flakes are drawn at, and how solid
 let FLK = null;
 
 /* One soft white blob, drawn once and stamped wherever something should have
