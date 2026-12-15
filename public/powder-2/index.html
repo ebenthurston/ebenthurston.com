@@ -46,10 +46,10 @@
     color:rgba(232,241,251,.50);margin:0 0 8px}
   .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0}
   .chip.on{background:rgba(255,255,255,.20);border-color:rgba(255,255,255,.62);color:#fff}
-  /* room to spare sideways (a phone on its side, a desktop): the three groups sit side by side */
+  /* room to spare sideways (a phone on its side, a desktop): the four groups sit side by side */
   @media (min-width: 720px){
     .ocard{max-width:860px}
-    .groups{grid-template-columns:minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.4fr);gap:20px;align-items:start}   /* settings has the most in it */
+    .groups{grid-template-columns:minmax(0,1fr) minmax(0,.72fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:16px;align-items:start}   /* weather and settings have the most in them */
   }
   .chip{padding:9px 15px;min-height:40px;border-radius:999px;border:1px solid rgba(255,255,255,.22);
     background:transparent;color:rgba(232,241,251,.78);font-size:13px;cursor:pointer;
@@ -146,6 +146,7 @@ let ride = 'board';                        // board | skis — what is strapped 
 let stance = 'regular';                    // regular (left foot forward) | goofy — which foot you see
 let deck = 'midnight';                     // which graphic is on the board (see DECKS)
 let pitch = 'bowl';                        // bowl | trees — which hill (see PITCHES)
+let weather = 'sun';                       // sun | cloud | snow (see WEATHERS)
 let S = null, cam = null;
 let sound = true, music = true, started = false, hintT = 0;      // sound: the snow's own noises
 /* Take over the whole screen while riding. On by default where the browser's
@@ -185,6 +186,7 @@ try{
   if(p.ride === 'skis') ride = 'skis';
   if(p.stance === 'goofy') stance = 'goofy';
   if(typeof p.deck === 'string') deck = p.deck;
+  if(p.weather === 'cloud' || p.weather === 'snow') weather = p.weather;
   // (there were three hills, by steepness: whoever had chosen the steepest was riding the trees)
   if(typeof p.pitch === 'string') pitch = p.pitch === 'steepest' || p.pitch === 'trees' ? 'trees' : 'bowl';
   if(p.sound === false) sound = false;
@@ -197,7 +199,7 @@ const BANK_KEY = 'powder2.points';
 let bank = 0, bankSaved = 0;
 try{ bank = bankSaved = Math.max(0, parseInt(localStorage.getItem(BANK_KEY), 10) || 0); }catch(e){}
 function saveBank(){ if(bank === bankSaved) return; try{ localStorage.setItem(BANK_KEY, String(bank)); bankSaved = bank; }catch(e){} }
-function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, sound, music, full })); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, weather, sound, music, full })); }catch(e){} }
 
 function resize(){
   const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
@@ -759,6 +761,18 @@ function steerInput(){
   return (r ? 1 : 0) - (l ? 1 : 0);          // both thumbs down: straight on
 }
 
+/* What is in the air around you: in the sun a few ice crystals hanging and
+   glinting; under cloud fewer; snowing, hundreds of flakes coming down,
+   drifting a little on the wind and streaming past as you ride. Held in
+   camera space (see updateFx). */
+function makeFlakes(){
+  const [n] = wxOf().flakes, snow = weather === 'snow';
+  S.flakes = [];
+  for(let i=0;i<n;i++) S.flakes.push({
+    x: (Math.random()-.5)*(snow ? 44 : 36), y: (Math.random()-.5)*(snow ? 26 : 20), z: 1 + Math.random()*(snow ? 38 : 34),
+    r: snow ? .45 + Math.random()*1.1 : .35 + Math.random()*.9, ph: Math.random()*6.28
+  });
+}
 function newRun(){
   SEED = (Math.random() * 99991) | 0;
   featCache.clear(); fLi = fLj = 1e9; puffCache.clear();
@@ -770,10 +784,7 @@ function newRun(){
     pts: 0, gainN: 0, gainAt: -9, popAt: -9, popStep: 0,
     spray: [], flakes: [], hitKeys: new Set()
   };
-  for(let i=0;i<46;i++) S.flakes.push({
-    x:(Math.random()-.5)*36, y:(Math.random()-.5)*20, z: 1 + Math.random()*34,
-    r: .35 + Math.random()*.9
-  });
+  makeFlakes();
   S.y = surfY(0, 0);
   const p0 = Math.atan(TANS) + EXCESS;
   cam = { x:0, y:0, z:0, yaw:0, sy:0, cy:1, hz:H*0.44, roll:0, rollY:H*0.4,
@@ -1743,16 +1754,56 @@ function updateFx(dt){
   for(const f of S.flakes){
     const nx = f.x*cs - f.z*sn, nz = f.x*sn + f.z*cs;
     f.x = nx; f.z = nz - (mode==='ride' ? S.v : 0)*dt;
-    f.y -= (0.25 + f.r*0.5) * dt;
-    if(f.z < 0.8 || f.z > 40 || Math.abs(f.y) > 22){
-      f.z = 6 + Math.random()*34; f.x = (Math.random()-.5)*40; f.y = (Math.random()-.5)*20;
+    const [, f0, f1] = wxOf().flakes;
+    f.y -= (f0 + f.r*f1) * dt;
+    if(weather === 'snow') f.x += Math.sin(S.t*0.7 + f.ph) * 0.35 * dt + 0.25 * dt;     // a light wind, and each flake's own wobble
+    if(f.z < 0.8 || f.z > 42 || Math.abs(f.y) > 22 || Math.abs(f.x) > 30){
+      f.z = 6 + Math.random()*34; f.x = (Math.random()-.5)*44;
+      f.y = weather === 'snow' ? 8 + Math.random()*12 : (Math.random()-.5)*20;
     }
   }
 }
 
 /* ══ render ═══════════════════════════════════════════════════════════════ */
-const HAZE = [218, 228, 243];            // what distance fades everything toward
+const HAZE = [218, 228, 243];            // what distance fades everything toward (set by the weather)
 const FOG = HAZE;
+/* The weather. Three skies over the same hill:
+     sun   — the low sun everything was built under: cast shadows, a lit side
+             to every tree, glitter in the snow, the far ranges sharp
+     cloud — overcast. The light comes from the whole sky at once, so nothing
+             casts a shadow and nothing has a lit side; the snow goes a flat
+             grey-white, the sky is a grey lid, and the far ranges soften
+     snow  — it is snowing. Overcast, and the air is full of it: the far
+             ranges are gone, the trees fade out within a hundred metres, and
+             the snow and the sky meet in white
+   sunK   — how much of the sun is there (shadows, lit sides, glints, glow)
+   shade  — what is left of the cast shadows: a soft dark under things
+   fogD/fogP/fogMax — how fast things fade into the air with distance
+   hazeD  — the same, for the snow underfoot
+   hide   — how much of the far ranges the air swallows
+   flakes — how many are in the air around you, and how fast they fall */
+const WEATHERS = {
+  sun:   { name: 'Sunny',   sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
+           sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [46, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
+  cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
+           sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [14, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,227,232], lit: [241,243,246], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
+           sky: ['#adb4bf','#bfc5ce','#d0d4da','#dbdee3','#e0e3e7'], flakes: [2600, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
+let SUNK = 1;
+function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
+  const q = wxOf();
+  return clamp(Math.pow(Math.max(cz, 0) / q.fogD, q.fogP), 0, q.fogMax);
+}
+function applyWeather(){
+  const q = wxOf();
+  SUNK = q.sunK;
+  for(let i=0;i<3;i++) HAZE[i] = q.haze[i];
+  HAZE_D = q.hazeD; SNOW_LIT = q.lit;
+  buildSnowCol();
+  treeKinds = null;                      // their haze layer is painted in the air's colour
+  if(S) makeFlakes();
+}
 function fogMix(rgb, t){
   t = clamp(t, 0, 1);
   return `rgb(${Math.round(lerp(rgb[0],FOG[0],t))},${Math.round(lerp(rgb[1],FOG[1],t))},${Math.round(lerp(rgb[2],FOG[2],t))})`;
@@ -1821,7 +1872,7 @@ function backQuad(A, B, C, D){
 }
 function drawLipBack(L){
   const f = L.f, B = L.back, rows = lipBack(f), P = L.pts;
-  const fogT = clamp(Math.pow(Math.max(L.cz, 0) / S.drawDist, 1.45), 0, .94);
+  const fogT = fogOf(L.cz);
   ctx.save();
   // a nearer roll of the hill that hides the lip hides this with it
   { const vis = P.filter(q => q);
@@ -1945,7 +1996,7 @@ function drawLip(L){
   if(L.pebs) drawPebbles(L);
 }
 function drawPebbles(L){
-  const fogT = clamp(Math.pow(Math.max(L.cz, 0) / S.drawDist, 1.45), 0, .94);
+  const fogT = fogOf(L.cz);
   const body = fogMix([42, 43, 52], fogT), lit = fogMix([74, 73, 82], fogT), cap = fogMix([246, 251, 255], fogT * .6);
   for(const b of L.pebs){
     if(b.a < 0.03) continue;
@@ -2059,13 +2110,15 @@ function drawSky(){
   const g = ctx.createLinearGradient(0, cam.skyMed - H*0.9, 0, cam.skyMed + 6);
   // Tone right down to the horizon: a sky that fades to snow-white erases the
   // edge of the slope and leaves the far trees hovering in a void.
-  g.addColorStop(0,   '#1f5aa6');
-  g.addColorStop(.40, '#4f8fcf');
-  g.addColorStop(.74, '#8dbbe2');
-  g.addColorStop(.93, '#c5d9ea');
-  g.addColorStop(1,   '#ead9c6');            // a little warmth where the sun is low
+  const SK = wxOf().sky;
+  g.addColorStop(0,   SK[0]);
+  g.addColorStop(.40, SK[1]);
+  g.addColorStop(.74, SK[2]);
+  g.addColorStop(.93, SK[3]);
+  g.addColorStop(1,   SK[4]);                // (in the sun, a little warmth where it is low)
   ctx.fillStyle = g;
   ctx.fillRect(-340, -340, W + 680, H + 680);
+  if(SUNK < 1){ drawOvercast(); return; }
   const s = sunScreen();
   if(s){
     const R = H * 1.05;
@@ -2090,6 +2143,37 @@ function drawSky(){
       ctx.drawImage(sp, (dh(n, q + 41) - .5)*280 - w/2, (q - 1.5)*11 - h/2, w, h);
     }
     ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* An overcast sky is not a flat grey: it is a lid of cloud with a texture to
+   it — paler where it is thin, heavier where it is thick — lying in broad
+   soft banks that, like the high cloud on a clear day, hang at fixed
+   bearings and slide across as you turn. Snowing, the air in front of it
+   takes most of that away. */
+let cloudSp = null;
+function cloudSprites(){
+  if(cloudSp) return cloudSp;
+  const make = col => {
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const g = c.getContext('2d'), rg = g.createRadialGradient(48, 48, 0, 48, 48, 48);
+    rg.addColorStop(0, `rgba(${col},1)`); rg.addColorStop(.5, `rgba(${col},.55)`); rg.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = rg; g.fillRect(0, 0, 96, 96);
+    return c;
+  };
+  cloudSp = { light: make('236,239,244'), dark: make('92,101,116') };
+  return cloudSp;
+}
+function drawOvercast(){
+  const C = cloudSprites(), k = weather === 'snow' ? 0.35 : 1;
+  for(let n=0;n<22;n++){
+    const d = (-2.9 + n*0.27 + 0.2*dh(n, 2.5)) - cam.yaw;
+    if(Math.abs(d) > 1.35) continue;
+    const cx = W/2 + F*Math.tan(d), cy = cam.skyMed - (60 + 300*dh(n, 4.1));
+    const w = 380 + 420*dh(n, 6.3), h = w * (0.16 + 0.10*dh(n, 7.7));
+    ctx.globalAlpha = k * (dh(n, 8.9) < 0.55 ? 0.16 + 0.10*dh(n, 9.4) : 0.20 + 0.14*dh(n, 9.4));
+    ctx.drawImage(dh(n, 8.9) < 0.55 ? C.dark : C.light, cx - w/2, cy - h/2, w, h);
   }
   ctx.globalAlpha = 1;
 }
@@ -2122,13 +2206,18 @@ function groundPath(){
    every colour is read off the world, so the light stays put on the snow as
    you ride over it. */
 const GROWS = (() => { const a = []; let f = 0.35; while(f < 720){ a.push(f); f *= f < 12 ? 1.085 : f < 250 ? 1.05 : 1.10; } return a; })();
-const GCOLS = 40, SNOW_LV = 96, HAZE_LV = 14, HAZE_D = 300;
-const SNOW_LIT = [255, 252, 245], SNOW_SHADE = [150, 180, 224];
+const GCOLS = 40, SNOW_LV = 96, HAZE_LV = 14;
+let HAZE_D = 300, SNOW_LIT = [255, 252, 245];       // by weather (see WEATHERS)
+const SNOW_SHADE = [150, 180, 224];
 const snowCol = [];
-for(let h=0;h<HAZE_LV;h++){
-  snowCol.push([]);
-  for(let q=0;q<SNOW_LV;q++) snowCol[h].push(rgb(mix3(mix3(SNOW_SHADE, SNOW_LIT, q/(SNOW_LV-1)), HAZE, h/HAZE_LV)));
+function buildSnowCol(){
+  snowCol.length = 0;
+  for(let h=0;h<HAZE_LV;h++){
+    snowCol.push([]);
+    for(let q=0;q<SNOW_LV;q++) snowCol[h].push(rgb(mix3(mix3(SNOW_SHADE, SNOW_LIT, q/(SNOW_LV-1)), HAZE, h/HAZE_LV)));
+  }
 }
+buildSnowCol();
 function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
   /* The snow is lit as one even sunlit slope: the hill's mean pitch, and none
      of its rolls, drifts, mounds or walls. It used to be shaded by the slope
@@ -2220,7 +2309,9 @@ function drawGround(){
   main.imageSmoothingEnabled = true; main.imageSmoothingQuality = 'high';
   main.drawImage(groundCV, 0, 0, sw / sc, sh / sc);
   groundBlit[0] = sw / sc; groundBlit[1] = sh / sc;
+  main.globalAlpha = wxOf().shade;
   main.drawImage(shadeOut, 0, 0, ssw / ss, ssh / ss);
+  main.globalAlpha = 1;
   shadeBlit[0] = ssw / ss; shadeBlit[1] = ssh / ss;
   main.restore();
 }
@@ -2422,6 +2513,7 @@ function drawShadows(){
    angle — so they wink on and off as you move and sit still when you do. Each
    lives at a fixed spot in the world; brightest toward the sun. */
 function drawSparkle(){
+  if(SUNK < 0.05) return;                            // no sun, no glitter
   const C = 1.55, R = 36;
   const i0 = Math.floor((cam.x - R*1.5) / C), i1 = Math.ceil((cam.x + R*1.5) / C);
   const j0 = Math.floor((cam.z - 4) / C),     j1 = Math.ceil((cam.z + R) / C);
@@ -2440,7 +2532,7 @@ function drawSparkle(){
     const wgt = 0.30 + 0.70 * Math.max(0, toSun) ** 3;
     const p = screenOf({ cz, cx, cy: surfY(wx, wz) + 0.02 - cam.y });
     if(p.sx < -20 || p.sx > W+20 || p.sy < -20 || p.sy > H+20) continue;
-    const al = b * wgt * (1 - cz/R) * (0.55 + 0.6*rnd(i,j,65));          // each grain its own brightness
+    const al = b * wgt * (1 - cz/R) * (0.55 + 0.6*rnd(i,j,65)) * SUNK;          // each grain its own brightness
     if(al < 0.06) continue;
     const s = clamp(p.k * (0.012 + 0.016*rnd(i,j,66)), 1, 2.4);
     ctx.globalAlpha = Math.min(1, al);
@@ -2662,7 +2754,7 @@ function drawRidges(){
        still show sky. */
     const lift = Math.min((SLOPE * 180 / Math.PI - 20) * VALLEY_K, Math.max(50, 0.34 * H - 105));
     const amp  = [104, 64, 34][layer], base0 = [30, 12, 3][layer], base = base0 + lift;
-    const top  = [[150,174,214],[128,156,203],[112,142,192]][layer];
+    const top  = mix3([[150,174,214],[128,156,203],[112,142,192]][layer], [[166,172,184],[146,153,167],[132,140,156]][layer], 1 - SUNK);
     const g = ctx.createLinearGradient(0, cam.skyMed - base - amp, 0, cam.skyMed + 8);
     // a range fades into haze at its foot over its own height; what the lift adds below that is the valley, and it is all haze
     const hz = [.85,.72,.58][layer];
@@ -2697,6 +2789,10 @@ function drawRidges(){
         ctx.closePath();
       }
     };
+    if(SUNK < 0.5){                                   // overcast: no sunlit face and no shaded one — only a hint of the gullies
+      path(L.shade); ctx.fillStyle = grad('70,80,98', [.16,.11,.06][layer]); ctx.fill();
+      continue;
+    }
     path(L.lit);   ctx.fillStyle = grad('255,246,234', [.58,.40,.24][layer]); ctx.fill();
     path(L.shade); ctx.fillStyle = grad('58,86,148',   [.36,.25,.15][layer]); ctx.fill();
     path(L.spurL); ctx.fillStyle = grad('255,246,234', [.34,.24,.14][layer]); ctx.fill();
@@ -2710,6 +2806,14 @@ function drawRidges(){
   g.addColorStop(.5,'rgba(234,232,236,.40)');
   g.addColorStop(1, 'rgba(226,232,243,0)');
   ctx.fillStyle = g; ctx.fillRect(-320, cam.skyMed - 80, W+640, 176);
+  // and the air in between: in falling snow the far side of the valley is simply not there
+  const hide = wxOf().hide;
+  if(hide > 0){
+    const hg = ctx.createLinearGradient(0, cam.skyMed - 340, 0, cam.skyMed + 10);
+    hg.addColorStop(0, `rgba(${HAZE.join(',')},${hide * 0.85})`); hg.addColorStop(1, `rgba(${HAZE.join(',')},${hide})`);
+    // right down the frame, not just to the middle of the skyline: a bowl's notch lies well below that, and the snow covers the rest
+    ctx.fillStyle = hg; ctx.fillRect(-340, -340, W + 680, H + 680);
+  }
 }
 
 /* ══ trees, painted once ══════════════════════════════════════════════════
@@ -2871,7 +2975,7 @@ function poolSprite(){                               // the shade in a tree well
   return poolCV;
 }
 function drawTree(t){
-  const p = t.p, q = t.q, fogT = clamp(Math.pow(p.cz / S.drawDist, 1.45), 0, .94);
+  const p = t.p, q = t.q, fogT = fogOf(p.cz);
   /* The trunk axis in screen space — leaning back uphill, so it is no longer
      vertical. Every part of the tree is laid out along it.
      Boulders opt out. The lean is honest perspective: base and crown share a
@@ -3071,7 +3175,7 @@ function drawTree(t){
   const lv = clamp(Math.floor(Math.log2(TS_H / Math.max(1, tall)) + 0.3), 0, TS_MIPS - 1);
   ctx.save();
   ctx.transform(nx*su*mir, ny*su*mir, -axX*sv, -axY*sv, p.sx, p.sy);
-  const la = clamp(Math.abs(LX) * 2.4, 0, 1);
+  const la = clamp(Math.abs(LX) * 2.4, 0, 1) * SUNK;
   if(tall > TS_H * 1.2 && !fading){                             // bigger than its picture: draw it fresh (see paintTree)
     ctx.translate(-TS_CX, -TS_Y0);
     paintTree(ctx, hk % TREE_KINDS, 3, la, litSide*mir > 0 ? 1 : -1);
@@ -3094,16 +3198,41 @@ function drawTree(t){
 }
 
 function drawFlakes(){
-  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  const snow = weather === 'snow';
+  if(!snow){                                          // a few ice crystals hanging in the light
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    for(const f of S.flakes){
+      if(f.z < 0.8) continue;
+      const s = screenOf({ cx: f.x, cy: f.y, cz: f.z });
+      if(s.sx < -30 || s.sx > W+30 || s.sy < -30 || s.sy > H+30) continue;
+      const r = Math.max(.4, f.r*s.k*0.06);
+      ctx.beginPath(); ctx.arc(s.sx, s.sy, r, 0, 6.2832); ctx.fill();
+    }
+    return;
+  }
+  /* Falling snow, and a lot of it. A white flake on white snow under a white
+     sky cannot be seen at all — what you actually see out there is each flake
+     a shade DARKER than the bright air behind it, and lighter than any tree.
+     So they are a soft grey.
+     Each flake is placed on screen once, then drawn by distance — far ones
+     fine and faint (small squares: at a pixel across nobody can tell, and
+     they are most of the count), near ones round, big, soft and few — each
+     group one path, so thousands cost little more than fifty did. */
+  const B = FLK || (FLK = [[], [], []]);
+  B[0].length = B[1].length = B[2].length = 0;
   for(const f of S.flakes){
     if(f.z < 0.8) continue;
     const s = screenOf({ cx: f.x, cy: f.y, cz: f.z });
-    const sx = s.sx, sy = s.sy, k = s.k;
-    if(sx < -30 || sx > W+30 || sy < -30 || sy > H+30) continue;
-    const r = Math.max(.4, f.r*k*0.06);
-    ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.2832); ctx.fill();
+    if(s.sx < -12 || s.sx > W+12 || s.sy < -12 || s.sy > H+12) continue;
+    B[f.z >= 16 ? 0 : f.z >= 6 ? 1 : 2].push(s.sx, s.sy, clamp(f.r*s.k*0.05, .75, 6.5));
   }
+  const dots = (L, k) => { ctx.beginPath(); for(let i=0;i<L.length;i+=3){ const rr = L[i+2]*k; if(rr < 1.3) ctx.rect(L[i] - rr, L[i+1] - rr, 2*rr, 2*rr); else { ctx.moveTo(L[i] + rr, L[i+1]); ctx.arc(L[i], L[i+1], rr, 0, 6.2832); } } ctx.fill(); };
+  // (no white heart on the near ones: a grey disc with a white middle is a ring, and a sky full of rings is bubbles)
+  ctx.fillStyle = 'rgba(138,148,168,.34)'; dots(B[0], 1);
+  ctx.fillStyle = 'rgba(146,156,176,.42)'; dots(B[1], 1);
+  ctx.fillStyle = 'rgba(158,167,186,.26)'; dots(B[2], 1);
 }
+let FLK = null;
 
 /* One soft white blob, drawn once and stamped wherever something should have
    no edge: thrown powder, high cloud. A hard-edged disc is a bubble; powder is
@@ -3148,7 +3277,7 @@ function drawPuff(q){
      in. Under the puff it does its one job, which is to say the puff floats. */
   { const sh = q.g, near = clamp((q.cz - 2.5) / 5, 0, 1);
     const rx = sh.k * PF_W * 0.95, ry = Math.max(0.9, rx * clamp(EYE / Math.hypot(EYE, sh.cz), 0.07, 0.34));
-    ctx.globalAlpha = q.a * haze * 0.42 * near;
+    ctx.globalAlpha = q.a * haze * 0.42 * near * (0.35 + 0.65 * SUNK);
     if(near > 0.02) ctx.drawImage(puffShade(), sh.sx - rx, sh.sy - ry, 2*rx, 2*ry); }
   const w = q.R * 2.5, h = w * 0.75;
   ctx.globalAlpha = q.a * haze;
@@ -3420,7 +3549,7 @@ function railDitch(D){
        more than that. (The two are one thing eased into the other over a few
        degrees of heading, so nothing switches as you swing across the sun's
        line.) */
-    const shade = clamp(-sd * across / 0.25, 0, 1);
+    const shade = clamp(-sd * across / 0.25, 0, 1) * SUNK;
     if(dig < 0.02) continue;
     /* Where it begins is the turn's doing, not the board's: the whole edge
        goes in as a turn starts, so the cut begins up at the board's widest
@@ -3769,7 +3898,7 @@ function drawSkis(){
 
 function drawVignette(){
   // warm light spilling in from the sun's side of the frame
-  const s = sunScreen();
+  const s = SUNK > 0.05 ? sunScreen() : null;
   if(s){
     const p = rollPt(s.sx, s.sy);
     const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, Math.hypot(W, H) * 0.85);
@@ -3803,24 +3932,26 @@ function drawHUD(){
   const u = UI, x = SAFE.l + 20*u, y = SAFE.t + 18*u;
   ctx.save();
   ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-  ctx.shadowColor = 'rgba(16,40,80,.55)'; ctx.shadowBlur = 7*u;
-  ctx.fillStyle = 'rgba(255,255,255,.86)';
+  // white on a blue sky; on a pale one — cloud, or falling snow — white is lost, so slate, with a light halo
+  const INK = SUNK > 0.5 ? '255,255,255' : '30,44,68';
+  ctx.shadowColor = SUNK > 0.5 ? 'rgba(16,40,80,.55)' : 'rgba(255,255,255,.7)'; ctx.shadowBlur = 7*u;
+  ctx.fillStyle = `rgba(${INK},.86)`;
   ctx.font = `500 ${15*u}px ${SANS}`;
   ctx.fillText((S.dist/1000).toFixed(2) + ' km', x, y);
-  ctx.fillStyle = 'rgba(255,255,255,.62)';
+  ctx.fillStyle = `rgba(${INK},.62)`;
   ctx.font = `400 ${12.5*u}px ${SANS}`;
   ctx.fillText(clock(S.rt), x, y + 21*u);
   // hang time: counts while you are up, lingers a moment once you are down
   const showAir = S.air ? clamp((S.airT - 0.25) / 0.2, 0, 1) : clamp(1 - (S.rt - S.lastAirAt - 1.2) / 0.8, 0, 1);
   if(showAir > 0 && (S.air || S.lastAir > 0.45)){
-    ctx.fillStyle = `rgba(255,255,255,${.78 * showAir})`;
+    ctx.fillStyle = `rgba(${INK},${.78 * showAir})`;
     ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + 59*u);
   }
   // points: a small puff and a number, that lifts a touch when it grows
   if(S.pts > 0){
     const since = S.rt - S.gainAt, lift = Math.exp(-since / 0.22);
     const py = y + 40*u;
-    ctx.fillStyle = `rgba(255,255,255,${.66 + .30*lift})`;
+    ctx.fillStyle = `rgba(${INK},${.66 + .30*lift})`;
     ctx.beginPath();
     for(const [ox, oy, rr] of [[6.6, 6.6, 3.7], [2.9, 8.4, 2.7], [10.6, 8.5, 2.9]]){
       ctx.moveTo(x + (ox + rr)*u, py + oy*u);
@@ -3831,7 +3962,7 @@ function drawHUD(){
     const txt = S.pts.toLocaleString();
     ctx.fillText(txt, x + 19*u, py);
     if(since < 1.3){
-      ctx.fillStyle = `rgba(255,255,255,${.7 * clamp((1.3 - since) / 0.5, 0, 1)})`;
+      ctx.fillStyle = `rgba(${INK},${.7 * clamp((1.3 - since) / 0.5, 0, 1)})`;
       ctx.fillText('+' + S.gainN, x + 26*u + ctx.measureText(txt).width, py - 3*u*clamp(since / 0.4, 0, 1));
     }
   }
@@ -3874,7 +4005,7 @@ function cardHTML(){
   const body = started
     ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you${S.pts ? `, and ${S.pts.toLocaleString()} point${S.pts === 1 ? '' : 's'}` : ''}. It is still there when you are ready.</p>
        <button class="bigbtn" id="goBtn">Keep riding</button>`
-    : `<p>A wide-open field, a low sun, and nowhere to be.<br>Turn when you feel like it.</p>
+    : `<p>${wxOf().line}<br>Turn when you feel like it.</p>
        <button class="bigbtn" id="goBtn">Drop in</button>`;
   const tally = bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
                          : '<div class="how tally">Pop the little puffs of snow as you go, if you like. Air counts too.</div>';
@@ -3893,6 +4024,12 @@ function cardHTML(){
         <h2>Terrain</h2>
         <div class="row seg">
           ${PITCHES.map(q => `<button class="chip${q.id === pitchOf().id ? ' on' : ''}" data-pitch="${q.id}" aria-pressed="${q.id === pitchOf().id}">${q.name}</button>`).join('')}
+        </div>
+      </section>
+      <section class="group">
+        <h2>Weather</h2>
+        <div class="row seg">
+          ${Object.entries(WEATHERS).map(([id, q]) => `<button class="chip${id === weather ? ' on' : ''}" data-wx="${id}" aria-pressed="${id === weather}">${q.name}</button>`).join('')}
         </div>
       </section>
       <section class="group">
@@ -3924,6 +4061,11 @@ function showCard(){
     deck = DECKS[(DECKS.indexOf(deckOf()) + 1) % DECKS.length].id; savePrefs(); showCard();
   });
   // a different hill is a different run: the snow under you is no longer where it was
+  // the weather changes over the run you are on: same snow, different sky
+  for(const wb of ovCard.querySelectorAll('[data-wx]')) wb.addEventListener('click', () => {
+    if(wb.dataset.wx === weather) return;
+    weather = wb.dataset.wx; applyWeather(); savePrefs(); showCard();
+  });
   for(const pb of ovCard.querySelectorAll('[data-pitch]')) pb.addEventListener('click', () => {
     if(pb.dataset.pitch === pitchOf().id) return;
     pitch = pb.dataset.pitch; applyPitch(); savePrefs();
@@ -3973,6 +4115,7 @@ resize();
 addEventListener('resize', resize);
 addEventListener('orientationchange', () => setTimeout(resize, 250));
 for(const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { resize(); setTimeout(resize, 300); });
+applyWeather();
 newRun();
 showCard();
 requestAnimationFrame(frame);
