@@ -2778,9 +2778,22 @@ const VALLEY_K = 11;
    turned to it. And on the bigger faces a spur or two: a rib catching the
    light on a shaded face, or throwing a sliver of shade across a lit one. */
 const RG_DA = 0.005, RG_AZ = 2.45, RG_N = Math.round(2 * RG_AZ / RG_DA) + 1;
-let RG = null, RG_SEED = -1;
+let RG = null, RG_SEED = -1, RG_F = 0, RG_PR = 800;
+/* And they are wooded. Bare, the ranges were all snow and rock from valley
+   to summit — high alpine, a long way off. Real ones at this latitude carry
+   forest: thick and dark low down and in the valleys, thinning up the faces
+   to scattered single trees, and bare only near the tops. So each range
+   gets its trees — thousands of small dark firs, most on the nearest range
+   and fewest and palest on the farthest — placed once per run on the
+   mountain itself (a bearing and a height up it), so they turn with it.
+   Painted once onto a long strip per range and laid over it each frame in
+   upright slices, which is how a strip measured in bearing is bent to the
+   flat of the screen.
+     [how many are tried, smallest and tallest (screen units), colour, how thick] */
+const RG_TREES = [ [5600, 1.9, 3.3, [104,128,161], 0.70], [13000, 3.0, 5.2, [70,96,126], 1.0], [16000, 4.4, 8.2, [42,68,84], 1.0] ];
+const RG_VS = 2, RG_TOP = 1.08;                       // strip pixels per screen unit of height; how far above the highest summit the strip starts
 function buildRanges(){
-  RG = []; RG_SEED = SEED;
+  RG = []; RG_SEED = SEED; RG_F = F; RG_PR = Math.min(800, F * 1.33);
   for(let layer=0; layer<3; layer++){
     const fr = [2.6, 4.7, 8.3][layer], ridged = [0.66, 0.46, 0.20][layer], sharp = [1.25, 1.15, 1.05][layer], y0 = layer*4.5;
     const h = new Float32Array(RG_N);
@@ -2844,11 +2857,33 @@ function buildRanges(){
         (sun ? spurS : spurL).push({ a0: azOf(km) - 0.3, a1: azOf(km) + 0.3, pts: dn.concat(up) });
       }
     }
-    RG.push({ h, lit, shade, spurL, spurS });
+    // the forest on it
+    const ampL = [104, 64, 34][layer], HS = ampL * 0.75;              // screen units per whole height of the range
+    const cv = document.createElement('canvas'); cv.width = Math.ceil(2 * RG_AZ * RG_PR); cv.height = Math.ceil(HS * RG_TOP * RG_VS) + 4;
+    { const g = cv.getContext('2d'), T = dice(8800 + layer*313 + (SEED % 9973));
+      const [N, hu0, hu1, tc, thick] = RG_TREES[layer], xu = F / RG_PR;       // xu: screen units per strip pixel, across, in the middle of the frame
+      const B = [[], [], []];
+      for(let n=0;n<N;n++){
+        const az = -RG_AZ + T() * 2 * RG_AZ, hf = 0.04 + 0.86 * Math.pow(T(), 0.85), r1 = T(), r2 = T();
+        // thick low down, thinning with height, in stands with clearings between; nothing near the top
+        const d = clamp((1.02 - hf * 1.14) * (0.32 + 1.15 * vnoise(az * 5.5 + layer * 9, hf * 4.2, 83 + layer)) - 0.15, 0, 1) * thick;
+        if(r1 > d) continue;
+        const sky = hAt(az), hu = hu0 + (hu1 - hu0) * r2 * r2, hh = hf * sky;
+        if(hh + hu / HS > sky - 0.012) continue;                             // it would stand up over the skyline
+        const x = (az + RG_AZ) * RG_PR, yb = (RG_TOP - hh) * HS * RG_VS, w = hu * 0.42 / xu, fade = clamp((hf - 0.03) / 0.24, 0, 1);
+        B[fade < 0.4 ? 0 : fade < 0.8 ? 1 : 2].push(x - w/2, yb, x + w/2, yb, x, yb - hu * RG_VS);
+      }
+      [0.30, 0.62, 0.92].forEach((al, i) => {                                // (those low on the range are half lost in the valley's haze)
+        g.fillStyle = `rgba(${tc[0]},${tc[1]},${tc[2]},${al})`; g.beginPath();
+        const L = B[i]; for(let k=0;k<L.length;k+=6){ g.moveTo(L[k], L[k+1]); g.lineTo(L[k+2], L[k+3]); g.lineTo(L[k+4], L[k+5]); g.closePath(); }
+        g.fill();
+      });
+    }
+    RG.push({ h, lit, shade, spurL, spurS, trees: cv });
   }
 }
 function drawRidges(){
-  if(!RG || RG_SEED !== SEED) buildRanges();
+  if(!RG || RG_SEED !== SEED || RG_F !== F) buildRanges();
   // Peaks live at infinity, so they only pan with yaw: walk screen x, invert to
   // a world azimuth, and read the skyline off a noise field of that azimuth.
   // Three ranges, each paler than the one in front and fading into haze at its
@@ -2915,6 +2950,15 @@ function drawRidges(){
     path(L.shade); ctx.fillStyle = grad('58,86,148',   [.36,.25,.15][layer]); ctx.fill();
     path(L.spurL); ctx.fillStyle = grad('255,246,234', [.34,.24,.14][layer]); ctx.fill();
     path(L.spurS); ctx.fillStyle = grad('58,86,148',   [.26,.18,.10][layer]); ctx.fill();
+    // its trees: the strip, in upright slices
+    { const yT = Yh(RG_TOP), yB = Yh(0), SLW = 48, cw = L.trees.width, chh = L.trees.height;
+      for(let sx = -320; sx < W + 320; sx += SLW){
+        const a0 = Math.atan2(sx - W/2, F) + cam.yaw, a1 = Math.atan2(sx + SLW - W/2, F) + cam.yaw;
+        const s0 = (a0 + RG_AZ) * RG_PR, s1 = (a1 + RG_AZ) * RG_PR;
+        if(s1 <= 0 || s0 >= cw) continue;
+        ctx.drawImage(L.trees, s0, 0, s1 - s0, chh, sx, yT, SLW + 0.6, yB - yT + 4 / RG_VS);
+      }
+    }
   }
   /* Far haze, kept weak and wide: a strong band paints a hard edge clean across
      the frame, the eye takes it for the snow surface, and every tree beyond it
@@ -3024,9 +3068,9 @@ function paintTree(g, kind, mode, la, side){
          two edges. It used to be the other way about: a long thick pillow
          down the whole of each side bough, tip to tip, and a dab on the odd
          front one, so every tree was white down both edges and bare up the
-         middle. Now the side pillows are thinner and stop short of the tips,
-         and what came off them is on the face (below). */
-      const a0 = 0.03 + 0.07*r5, a1 = 0.70 + 0.16*r6, sn = th * (0.72 + 0.66*r4);
+         middle. Now the side pillows are a little thinner and stop short of
+         the tips, and what came off them is on the face (below). */
+      const a0 = 0.03 + 0.07*r5, a1 = 0.72 + 0.16*r6, sn = th * (0.90 + 0.80*r4);
       for(let k=0;k<=M;k++){
         const t = a0 + (a1 - a0)*k/M, bell = Math.pow(Math.sin(Math.PI * (0.08 + 0.84*k/M)), 0.6);
         const by = lineY(t) - th*(1 - t)*0.85;
@@ -3075,21 +3119,33 @@ function paintTree(g, kind, mode, la, side){
         if(b >= nf || rad < 9) continue;
         const t = ((b + 0.12 + 0.76*q1) / nf) * 2 - 1;                     // spread across, one to each stretch
         const lx = cx + t * rad * 0.76, ly = y + bend * t*t - th * (0.30 + 0.45*q4);
-        const lw = rad * (0.13 + 0.13*q2) + 2.5, lh = th * (0.50 + 0.36*q3) + 1.4;
-        /* A pillow, not an egg: humped along the top, unevenly, and nearly
-           flat where it lies on the bough. */
-        const top = [], NL = 7;
-        for(let k=0;k<=NL;k++){
-          const v = k/NL, bell = Math.pow(Math.sin(Math.PI * (0.06 + 0.88*v)), 0.55) * (0.78 + 0.34*[q5, q6, q1, q3, q2, q4, q5, q6][k]);
-          top.push([lx + (v*2 - 1)*lw, ly - lh*bell]);
-        }
-        const lump = top.concat([[lx + lw*0.94, ly + lh*0.30], [lx - lw*0.94, ly + lh*0.30]]);
-        const under = [[lx - lw*0.98, ly + lh*0.22], [lx + lw*0.98, ly + lh*0.22], [lx + lw*0.80, ly + lh*0.62], [lx - lw*0.80, ly + lh*0.62]];
+        const lw = rad * (0.12 + 0.12*q2) + 2.5, lh = th * (0.58 + 0.40*q3) + 1.6;
+        /* A chunk of snow, the way it sits on a fir: a fat rounded clump
+           draped over the bough, lumpy all the way round, sagging a little
+           at the edges and tilted the way the bough hangs. (For one version
+           these were humped on top and cut dead flat underneath, each with a
+           dark bar below it: snow on shelves.) Two clumps run together, a
+           big one and a smaller one beside it, so no two are one shape. */
+        const tilt = 2 * bend * t / (rad * 0.76);                          // how the bough under it slopes just there
+        const nz = k => { const v = Math.sin((k + 1) * 12.9898 + q5 * 78.233 + b * 3.7) * 43758.5453; return v - Math.floor(v); };
+        const clump = (ox, oy, sx, sy, k0) => {
+          const pts = [], NB = 12;
+          for(let k=0;k<NB;k++){
+            const an = k / NB * 6.2832, c = Math.cos(an), sn2 = Math.sin(an);
+            const rx = lw * sx * (0.84 + 0.30*nz(k0 + k)), ry = lh * sy * (sn2 < 0 ? 1.10 * (0.80 + 0.40*nz(k0 + k + 20)) : 0.80 * (0.62 + 0.62*nz(k0 + k + 40)));
+            const px = ox + c*rx;
+            pts.push([lx + px, ly + oy + sn2*ry + px*tilt]);
+          }
+          return pts;
+        };
+        const side2 = q6 < 0.5 ? -1 : 1;
+        const big = clump(0, 0, 1, 1.25, 0), small = clump(side2 * lw * 0.62, lh * (0.10 + 0.25*q5), 0.60, 0.95, 7);
+        const topBig = clump(-sun * lw * 0.06, -lh * 0.30, 0.80, 0.82, 0);
         ops.push(() => {
-          solid(under, leaf(dark * 0.62, gl));                               // the bough it lies on, in its shade
-          solid(lump, inGloom(SNOW_S, 0.97 + 0.03*q2, gl));
-          // the sun on it: along the top only, a little further round on the sun's side (a patch in its middle read as a ring)
-          light(top.concat(top.map(([x, yy]) => [x, yy + lh*(0.34 + 0.22*sun*Math.sign(x - lx))]).reverse()), col(SNOW_L, 0.95));
+          solid(small, inGloom(SNOW_S, 0.90, gl));
+          solid(big, inGloom(SNOW_S, 0.92, gl));                             // its underside and edges, a shade down…
+          if(BASE) poly(topBig, inGloom(SNOW_S, 1.0, gl));                   // …and the top of it, which is what makes it a lump and not a disc
+          light(clump(sun * lw * 0.10, -lh * 0.34, 0.74, 0.70, 0), col(SNOW_L, 0.95));
         });
       }
     }
