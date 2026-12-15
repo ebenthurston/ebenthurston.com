@@ -2964,7 +2964,7 @@ function dice(seed){                                  // a small seeded generato
    times taller than its picture; enlarged that far it went to blocks. So the
    near ones are drawn fresh from the same dice, sharp at any size. */
 function paintTree(g, kind, mode, la, side){
-  const R = dice(977 + kind*131);
+  const R = dice(977 + kind*131), R2 = dice(4411 + kind*77);      // R2: the snow on the tree's face, on dice of its own so the tree itself is the tree it was
   const green = GREENS[kind % GREENS.length];
   const litG = [green[0] + 58, green[1] + 84, green[2] + 54];
   const SNOW_S = [224, 234, 249], SNOW_L = [255, 254, 250];
@@ -2995,6 +2995,7 @@ function paintTree(g, kind, mode, la, side){
   const full = 0.80 + 0.26*R(), droop = 0.24 + 0.22*R(), snowy = 0.86 + 0.14*R(), lean = (R() - .5) * 0.045, taper = 0.78 + 0.3*R();
 
   if(BASE){ g.fillStyle = 'rgb(40,29,22)'; g.fillRect(TS_CX - 3, Y(0.88), 6, Y(0.03) - Y(0.88)); }
+  let pend = null;                                   // the last tier's front boughs and face snow, waiting to be painted (see below)
   for(let i=0;i<n;i++){
     const u = i / (n - 1);                            // 0 at the bottom … 1 at the top
     const f = 0.09 + 0.86 * Math.pow(u, 0.95);
@@ -3018,7 +3019,14 @@ function paintTree(g, kind, mode, la, side){
         const t = k/M, hang = (k % 2 ? 1 : 0.3) * th * (0.6 + 0.9*R()) * (0.55 + 0.55*(1 - t));
         lo.push([cx + sd*(len*t - len*0.035), lineY(t) + th*(1 - t)*1.2 + 1.2 + hang]);
       }
-      const a0 = 0.03 + 0.07*r5, a1 = 0.88 + 0.10*r6, sn = th * (1.15 + 1.05*r4);
+      /* Snow lies on a tree all the way round, and the half you can see of
+         that is its face — the boughs coming toward you — far more than the
+         two edges. It used to be the other way about: a long thick pillow
+         down the whole of each side bough, tip to tip, and a dab on the odd
+         front one, so every tree was white down both edges and bare up the
+         middle. Now the side pillows are thinner and stop short of the tips,
+         and what came off them is on the face (below). */
+      const a0 = 0.03 + 0.07*r5, a1 = 0.70 + 0.16*r6, sn = th * (0.72 + 0.66*r4);
       for(let k=0;k<=M;k++){
         const t = a0 + (a1 - a0)*k/M, bell = Math.pow(Math.sin(Math.PI * (0.08 + 0.84*k/M)), 0.6);
         const by = lineY(t) - th*(1 - t)*0.85;
@@ -3032,6 +3040,16 @@ function paintTree(g, kind, mode, la, side){
         if(snowHere) light(cap.concat(capLo), col(SNOW_L, 1));
       }
     }
+    /* The boughs that come toward you, and the snow lying on the tree's
+       face. A lower tier reaches further out than the one above it, so from
+       in front its near boughs stand IN FRONT of the tier above, and you see
+       their tops — which is where the snow is. Painted with their own tier,
+       they were buried under the next tier's hanging needles, and the only
+       snow left showing was at the two ends of each bough: white down both
+       edges of the tree and bare up the middle. So everything here is worked
+       out now (the dice fall as they always did) and painted one tier late,
+       over the side boughs of the tier above. */
+    const ops = [];
     const nb = 1 + (R() < 0.55 ? 1 : 0);              // boughs coming toward you, over the trunk
     for(let b=0;b<2;b++){
       const r1 = R(), r2 = R(), r3 = R(), r4 = R(), r5 = R();
@@ -3040,13 +3058,45 @@ function paintTree(g, kind, mode, la, side){
       const bx = cx + (r1 - .5) * rad * 0.95, bw = rad * (0.24 + 0.22*r2) + 3, bl = th*2.1 + rad*0.15*r3, yt = y - th*0.55;
       const pts = [[bx - bw*0.5, yt], [bx + bw*0.5, yt]];
       for(let k=0;k<4;k++){ const t = k/3; pts.push([bx + bw*(0.56 - 1.12*t), yt + bl*(0.55 + 0.45*jag[k]) * (0.7 + 0.6*Math.sin(Math.PI*(0.15 + 0.7*t)))]); }
-      solid(pts, leaf(dark * (0.92 + 0.30*r4), gl));
-      if(r5 < snowy){
-        if(BASE) poly(oval(bx, yt + 0.5, bw*0.56, th*0.58 + 2.0), inGloom(SNOW_S, 1, gl));
-        light(oval(bx + sun*bw*0.14, yt - 0.3, bw*0.40, th*0.42 + 1.4), col(SNOW_L, 0.95));
+      ops.push(() => {
+        solid(pts, leaf(dark * (0.92 + 0.30*r4), gl));
+        if(r5 < snowy){
+          if(BASE) poly(oval(bx, yt + 0.5, bw*0.60, th*0.74 + 2.2), inGloom(SNOW_S, 1, gl));
+          light(oval(bx + sun*bw*0.14, yt - 0.3, bw*0.43, th*0.52 + 1.5), col(SNOW_L, 0.95));
+        }
+      });
+    }
+    /* …and pillows of it on the boughs between the edges: three or four a
+       tier, at any place across the tree, each where the bough under it is
+       (lower toward the edges, where boughs droop). */
+    { const nf = (rad > 34 ? 3 : 2) + (R2() < 0.5 ? 1 : 0), bend = rad * lerp(droop + 0.10, -0.12, u) * 0.9;
+      for(let b=0;b<4;b++){
+        const q1 = R2(), q2 = R2(), q3 = R2(), q4 = R2(), q5 = R2(), q6 = R2();
+        if(b >= nf || rad < 9) continue;
+        const t = ((b + 0.12 + 0.76*q1) / nf) * 2 - 1;                     // spread across, one to each stretch
+        const lx = cx + t * rad * 0.76, ly = y + bend * t*t - th * (0.30 + 0.45*q4);
+        const lw = rad * (0.13 + 0.13*q2) + 2.5, lh = th * (0.50 + 0.36*q3) + 1.4;
+        /* A pillow, not an egg: humped along the top, unevenly, and nearly
+           flat where it lies on the bough. */
+        const top = [], NL = 7;
+        for(let k=0;k<=NL;k++){
+          const v = k/NL, bell = Math.pow(Math.sin(Math.PI * (0.06 + 0.88*v)), 0.55) * (0.78 + 0.34*[q5, q6, q1, q3, q2, q4, q5, q6][k]);
+          top.push([lx + (v*2 - 1)*lw, ly - lh*bell]);
+        }
+        const lump = top.concat([[lx + lw*0.94, ly + lh*0.30], [lx - lw*0.94, ly + lh*0.30]]);
+        const under = [[lx - lw*0.98, ly + lh*0.22], [lx + lw*0.98, ly + lh*0.22], [lx + lw*0.80, ly + lh*0.62], [lx - lw*0.80, ly + lh*0.62]];
+        ops.push(() => {
+          solid(under, leaf(dark * 0.62, gl));                               // the bough it lies on, in its shade
+          solid(lump, inGloom(SNOW_S, 0.97 + 0.03*q2, gl));
+          // the sun on it: along the top only, a little further round on the sun's side (a patch in its middle read as a ring)
+          light(top.concat(top.map(([x, yy]) => [x, yy + lh*(0.34 + 0.22*sun*Math.sign(x - lx))]).reverse()), col(SNOW_L, 0.95));
+        });
       }
     }
+    if(pend) for(const f of pend) f();                // the tier below's, now that this tier's side boughs are down
+    pend = ops;
   }
+  if(pend) for(const f of pend) f();
   // the leader, iced
   const ty = Y(0.93), tx = TS_CX + lean * (TS_Y0 - ty);
   if(BASE){
