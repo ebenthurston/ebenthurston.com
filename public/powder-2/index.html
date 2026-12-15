@@ -1829,9 +1829,11 @@ const FOG = HAZE;
              trees, rocks, the lip of a drop — comes out of that white by
              degrees as you ride up to it. (It was a plain overcast, called
              Cloudy: the same hill in flat light.)
-     snow  — it is snowing. Overcast, and the air is full of it: the far
-             ranges are gone, the trees fade out within a hundred metres, and
-             the snow and the sky meet in white
+     snow  — a snowstorm: the fog, and it is dumping. Nothing in the
+             distance at all — no sky, no far ranges, the hill gone into grey
+             forty metres off — and out of that grey the snow comes at you.
+             The air is a shade darker than the fog's, which is what heavy
+             snow does to the light and is also what lets a white flake show.
    sunK   — how much of the sun is there (shadows, lit sides, glints, glow)
    shade  — what is left of the cast shadows: a soft dark under things
    fogD/fogP/fogMax — how fast things fade into the air with distance
@@ -1844,8 +1846,8 @@ const WEATHERS = {
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1,
            sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field somewhere in the fog, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,228,235], lit: [211,216,224], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], hideTop: 0.35, veil: 2, flakes: [4800, 0.45, 0.35], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2,
+           sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -2225,7 +2227,7 @@ function cloudSprites(){
   return cloudSp;
 }
 function drawOvercast(){
-  if(weather === 'fog') return;                      // inside the cloud there are no clouds to see
+  if(wxOf().hide >= 1) return;                       // inside the cloud — fog, or a snowstorm — there are no clouds to see
   const C = cloudSprites(), k = weather === 'snow' ? 0.35 : 1;
   for(let n=0;n<22;n++){
     const d = (-2.9 + n*0.27 + 0.2*dh(n, 2.5)) - cam.yaw;
