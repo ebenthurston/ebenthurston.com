@@ -3283,7 +3283,7 @@ function snowVeilPattern(){
   const g = c.getContext('2d'), R = dice(7717);
   g.fillStyle = '#fff';
   for(let i=0;i<330;i++){
-    const x = R()*N, y = R()*N, rr = 0.5 + 1.0*R()*R(), len = 1 + 2.2*R();      // each a short fall-line, not a dot: they are coming down
+    const x = R()*N, y = R()*N, rr = 0.38 + 0.62*R()*R(), len = 1 + 2.2*R();      // each a short fall-line, not a dot: they are coming down
     g.globalAlpha = 0.35 + 0.65*R();
     for(const ox of [-N, 0, N]) for(const oy of [-N, 0, N]){                    // drawn across the edges too, so the tile has no seam
       g.beginPath(); g.ellipse(x + ox, y + oy, rr, rr*len, 0.18, 0, 6.2832); g.fill();
@@ -3302,7 +3302,7 @@ function drawSnowVeil(part){
     return;
   }
   const pat = snowVeilPattern(), STEP = 40;
-  for(const [sc, fall, a, wind] of [[1, 11, .60, 2], [1.75, 19, .42, 4]]){
+  for(const [sc, fall, a, wind] of [[1, 11, .62, 2], [1.4, 16, .46, 3]]){
     const span = 256 * sc;
     const ox = ((-cam.yaw * F + wind * t) % span + span) % span, oy = (fall * t) % span;
     ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = pat;
@@ -3375,15 +3375,21 @@ function drawFlakes(){
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
     const s = at(c); if(!s) continue;
-    const d = f.r * 0.042 * s.k * c.ease;                // its width on screen; eased in at the far end of its layer's reach
-    if(d < 0.6) continue;
+    /* Its width on screen; eased in at the far end of its layer's reach. And
+       the ones in the background are drawn finer than their true size: true
+       to scale, a flake eight metres off was still three or four pixels
+       across, and a sky full of those is a sky full of blobs. Past three
+       metres they shrink, to a little over half by nine: fine specks behind,
+       the real size kept for the ones coming at you. */
+    const d = f.r * 0.042 * s.k * c.ease * (c.cz < 3 ? 1 : c.cz > 9 ? 0.52 : 1 - 0.48 * (c.cz - 3) / 6);
+    if(d < 0.5) continue;
     const m = 40 + d;
     if(s.sx < -m || s.sx > W+m || s.sy < -m || s.sy > H+m) continue;
     // where it stood against you a moment ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
     const q = at({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
                    cz: c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU }) || s;
     if(d > 20){ FACE.push(q.sx, q.sy, s.sx, s.sy, d); continue; }
-    const b = d < 0.95 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : d < 14 ? 6 : 7;
+    const b = d < 0.85 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : d < 14 ? 6 : 7;
     B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
   /* White — which a flake is. It only shows because the storm's own light is
@@ -3411,7 +3417,7 @@ function drawFlakes(){
     ctx.globalAlpha = 1;
   }
 }
-const FK_W = [0.8, 1.2, 1.9, 3.0, 4.8, 7.5, 11.5, 17], FK_A = [.40, .62, .80, .86, .84, .76, .64, .50];      // the sizes flakes are drawn at, and how solid
+const FK_W = [0.7, 1.15, 1.9, 3.0, 4.8, 7.5, 11.5, 17], FK_A = [.42, .62, .80, .86, .84, .76, .64, .50];      // the sizes flakes are drawn at, and how solid
 let FLK = null;
 
 /* One soft white blob, drawn once and stamped wherever something should have
