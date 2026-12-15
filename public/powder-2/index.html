@@ -2862,7 +2862,7 @@ function buildRanges(){
     const cv = document.createElement('canvas'); cv.width = Math.ceil(2 * RG_AZ * RG_PR); cv.height = Math.ceil(HS * RG_TOP * RG_VS) + 4;
     { const g = cv.getContext('2d'), T = dice(8800 + layer*313 + (SEED % 9973));
       const [N, hu0, hu1, tc, thick] = RG_TREES[layer], xu = F / RG_PR;       // xu: screen units per strip pixel, across, in the middle of the frame
-      const B = [[], [], []];
+      const NB = 9, B = Array.from({ length: NB }, () => []);
       for(let n=0;n<N;n++){
         const az = -RG_AZ + T() * 2 * RG_AZ, hf = 0.04 + 0.86 * Math.pow(T(), 0.85), r1 = T(), r2 = T();
         // thick low down, thinning with height, in stands with clearings between; nothing near the top
@@ -2870,14 +2870,21 @@ function buildRanges(){
         if(r1 > d) continue;
         const sky = hAt(az), hu = hu0 + (hu1 - hu0) * r2 * r2, hh = hf * sky;
         if(hh + hu / HS > sky - 0.012) continue;                             // it would stand up over the skyline
-        const x = (az + RG_AZ) * RG_PR, yb = (RG_TOP - hh) * HS * RG_VS, w = hu * 0.42 / xu, fade = clamp((hf - 0.03) / 0.24, 0, 1);
-        B[fade < 0.4 ? 0 : fade < 0.8 ? 1 : 2].push(x - w/2, yb, x + w/2, yb, x, yb - hu * RG_VS);
+        const x = (az + RG_AZ) * RG_PR, yb = (RG_TOP - hh) * HS * RG_VS, w = hu * 0.42 / xu, fade = clamp((hf - 0.05) / 0.50, 0, 0.999);
+        B[Math.floor(fade * NB)].push(x - w/2, yb, x + w/2, yb, x, yb - hu * RG_VS);
       }
-      [0.30, 0.62, 0.92].forEach((al, i) => {                                // (those low on the range are half lost in the valley's haze)
+      /* The valley's haze takes them from below, by degrees: nothing at the
+         foot of a range, faint a little way up, and only about halfway up
+         the face at full strength. (They were in three steps, the lowest
+         still a third solid right down to the foot — so the forest ended in
+         a ruled line where the haze began, like a tide mark along every
+         range.) */
+      for(let i=0;i<NB;i++){
+        const v = (i + 0.5) / NB, al = 0.92 * v*v*(3 - 2*v);
         g.fillStyle = `rgba(${tc[0]},${tc[1]},${tc[2]},${al})`; g.beginPath();
         const L = B[i]; for(let k=0;k<L.length;k+=6){ g.moveTo(L[k], L[k+1]); g.lineTo(L[k+2], L[k+3]); g.lineTo(L[k+4], L[k+5]); g.closePath(); }
         g.fill();
-      });
+      }
     }
     RG.push({ h, lit, shade, spurL, spurS, trees: cv });
   }
@@ -2959,6 +2966,21 @@ function drawRidges(){
         ctx.drawImage(L.trees, s0, 0, s1 - s0, chh, sx, yT, SLW + 0.6, yB - yT + 4 / RG_VS);
       }
     }
+  }
+  /* The valley's fog, rising up the feet of the ranges. The nearest range is
+     low, and its skyline ran straight across the frame with everything
+     behind it — the next range's lower forest most of all — cut off dead
+     along it: a tide line where the fog began. Fog this thin has no edge. So
+     it is laid in as a soft bank over the lot: nothing above the foothills'
+     crests, thickening down through them, and at their feet the valley's own
+     pale. The foothills and the bottom of the forest now come and go in it. */
+  if(SUNK >= 0.5){
+    const lift = Math.min((SLOPE * 180 / Math.PI - 20) * VALLEY_K, Math.max(50, 0.34 * H - 105));
+    const yA = cam.skyMed - (3 + lift) - 34 * 1.9, yB = cam.skyMed - (3 + lift) - 34 * 0.05;
+    const fg = ctx.createLinearGradient(0, yA, 0, yB);
+    fg.addColorStop(0, 'rgba(224,229,238,0)'); fg.addColorStop(.35, 'rgba(224,229,238,.20)');
+    fg.addColorStop(.7, 'rgba(224,229,238,.58)'); fg.addColorStop(1, 'rgba(224,229,238,.86)');
+    ctx.fillStyle = fg; ctx.fillRect(-340, yA, W + 680, H + 680 - yA);
   }
   /* Far haze, kept weak and wide: a strong band paints a hard edge clean across
      the frame, the eye takes it for the snow surface, and every tree beyond it
