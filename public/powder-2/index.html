@@ -1833,8 +1833,8 @@ const WEATHERS = {
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
            sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [188,194,204], lit: [214,219,227], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#79828f','#89929f','#9aa2ad','#aab1bb','#b6bcc5'], flakes: [4800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [210,215,223], lit: [211,216,224], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
+           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], flakes: [4800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -2112,8 +2112,9 @@ function render(){
   drawGround();          // the snow's tone and the shadows lying on it, laid down soft (see drawGround)
   drawDrift();
   drawSparkle();
-  let li = 0, pi = 0;
+  let li = 0, pi = 0, veil = weather === 'snow';
   for(const t of visible){
+    if(veil && t.p.cz < 30){ drawSnowVeil(); veil = false; }       // the snow in the air down the hill: over the far trees, behind the near ones
     while(li < lips.length && lips[li].cz >= t.p.cz) drawLip(lips[li++]);
     while(pi < puffsVis.length && puffsVis[pi].cz >= t.p.cz) drawPuff(puffsVis[pi++]);
     const a = ghost(t);
@@ -2129,6 +2130,7 @@ function render(){
       ctx.restore();
     } else drawTree(t);
   }
+  if(veil) drawSnowVeil();
   while(li < lips.length) drawLip(lips[li++]);
   while(pi < puffsVis.length) drawPuff(puffsVis[pi++]);
   drawFlakes();
@@ -3243,6 +3245,52 @@ function drawTree(t){
   ctx.restore();
 }
 
+/* Snow falling down the hill. The flakes round you are flakes; the ones
+   between you and the far side of the valley are too small and too many to
+   be anything but the air itself gone white and grainy — and without that,
+   it was snowing where you stood and nowhere else.
+   Two things, laid over the far country and under the near trees:
+     a pale band, strongest along the snow's far edge and for some way below
+     it (the hill running down into it), thinning toward your feet and up
+     into the sky;
+     and in it a fine grain of falling specks, at two sizes, drifting down.
+   The grain belongs to the view down the hill, not to the glass: it slides
+   sideways as you turn, exactly as the far ranges do. */
+let veilPat = null;
+function snowVeilPattern(){
+  if(veilPat) return veilPat;
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), R = dice(7717);
+  g.fillStyle = '#fff';
+  for(let i=0;i<330;i++){
+    const x = R()*N, y = R()*N, rr = 0.5 + 1.0*R()*R(), len = 1 + 2.2*R();      // each a short fall-line, not a dot: they are coming down
+    g.globalAlpha = 0.35 + 0.65*R();
+    for(const ox of [-N, 0, N]) for(const oy of [-N, 0, N]){                    // drawn across the edges too, so the tile has no seam
+      g.beginPath(); g.ellipse(x + ox, y + oy, rr, rr*len, 0.18, 0, 6.2832); g.fill();
+    }
+  }
+  return (veilPat = ctx.createPattern(c, 'repeat'));
+}
+function drawSnowVeil(){
+  const y0 = cam.skyMed, top = y0 - 0.55*H, bot = y0 + 0.44*H, t = S.t;
+  const prof = y => y < y0 ? 0.55 + 0.45 * (y - top) / (y0 - top) : Math.pow(1 - (y - y0) / (bot - y0), 1.5);    // how much of it, by height on screen
+  const g = ctx.createLinearGradient(0, top, 0, bot), mid = (y0 - top) / (bot - top);
+  g.addColorStop(0, 'rgba(234,238,244,.10)'); g.addColorStop(mid, 'rgba(236,240,246,.40)');
+  g.addColorStop(mid + (1 - mid) * 0.3, 'rgba(236,240,246,.30)'); g.addColorStop(1, 'rgba(236,240,246,0)');
+  ctx.fillStyle = g; ctx.fillRect(-340, top, W + 680, bot - top);
+  const pat = snowVeilPattern(), STEP = 40;
+  for(const [sc, fall, a, wind] of [[1, 26, .60, 5], [1.75, 46, .42, 9]]){
+    const span = 256 * sc;
+    const ox = ((-cam.yaw * F + wind * t) % span + span) % span, oy = (fall * t) % span;
+    ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = pat;
+    for(let y = top; y < bot; y += STEP){
+      ctx.globalAlpha = a * prof(y + STEP/2);
+      ctx.fillRect((-340 - ox) / sc, (y - oy) / sc, (W + 680) / sc, STEP / sc + 0.6);
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
 function drawFlakes(){
   const snow = weather === 'snow';
   FK_GROUND = surfY(cam.x, cam.z) + cam.z*TANS + 0.05;
