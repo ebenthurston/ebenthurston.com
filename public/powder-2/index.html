@@ -707,7 +707,14 @@ const PF_D = 135;                                    // how far off they are dra
 const PF_H = 1.05, PF_W = 0.86;                      // centre above the snow, and half-width (m)
 const PF_R = 2.1;                                    // how near your line has to pass
 const puffCache = new Map();
+/* The puffs to pop, and the points for them and for air, are switched off for
+   now — something else is coming in their place. Everything that makes them
+   is left as it was; with GAME false there are simply none on the hill, no
+   points are counted or shown, and a total gathered before stays saved. */
+const GAME = false;
+const NO_PUFFS = [];
 function puffCell(ci, cj){
+  if(!GAME) return NO_PUFFS;
   const key = ci + ',' + cj;
   let c = puffCache.get(key);
   if(c) return c;
@@ -1718,7 +1725,7 @@ function update(dt){
   updateFx(dt);
 }
 function gain(n){
-  if(n <= 0) return;
+  if(n <= 0 || !GAME) return;
   S.pts += n; bank += n;
   S.gainN = (S.rt - S.gainAt < 1.3 ? S.gainN : 0) + n; S.gainAt = S.rt;
 }
@@ -1843,11 +1850,11 @@ const FOG = HAZE;
    flat   — [from, to] metres over which a tree loses its detail and becomes one grey shape (see flatOf)
    flakes — how many are in the air around you, and how fast they fall */
 const WEATHERS = {
-  sun:   { name: 'Sunny',   sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
+  sun:   { name: 'Bluebird', sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
            sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field somewhere in the fog, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
+  snow:  { name: 'Dumping', sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
@@ -2056,34 +2063,14 @@ function drawLip(L){
   const deep = f.drop ? 1 : 0.6;
 
   if(L.back) drawLipBack(L);
-  ctx.save();
-  { let x0 = 0, any = false, x1 = 0;
-    ctx.beginPath();
-    for(const p of P){
-      if(!p) continue;
-      if(!any){ ctx.moveTo(p.sx - 8, -400); ctx.lineTo(p.sx - 8, Math.min(p.occ + 1.5, H + 400)); any = true; }
-      ctx.lineTo(p.sx, Math.min(p.occ + 1.5, H + 400)); x1 = p.sx; x0 = Math.min(p.occ + 1.5, H + 400);
-    }
-    if(any){ ctx.lineTo(x1 + 8, x0); ctx.lineTo(x1 + 8, -400); ctx.closePath(); ctx.clip(); }
-  }
-
-  /* (There was a cold blue band here, just past the edge, to say the ground
-     had gone. It read as a shadow line ruled across the hill. The snow's own
-     skyline needs nothing of the kind — it is a white edge with whatever is
-     beyond it showing past — and neither does this: an edge is the same thing,
-     nearer.) */
-  // the rim
-  ctx.lineCap = 'round';
-  for(let n=0;n<P.length-1;n++){
-    const A = P[n], B = P[n+1];
-    if(!A || !B || A.hid || B.hid) continue;
-    const w = (A.w + B.w) / 2; if(w < 0.06) continue;
-    const lw = clamp(0.13 * (A.k + B.k) / 2 * w * (0.45 + 1.1*ch2(n)), 0.9, 7);
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = `rgba(255,255,255,${0.95 * fade * Math.min(1, w*1.6)})`;
-    ctx.beginPath(); ctx.moveTo(A.sx, A.sy + lw*0.5); ctx.lineTo(B.sx, B.sy + lw*0.5); ctx.stroke();
-  }
-  ctx.restore();
+  /* Nothing is drawn along the edge itself. (First there was a cold blue band
+     just past it, which read as a shadow ruled across the hill. Then a
+     bright rim along the snow you were on — and from up the hill that was a
+     white line glowing in the distance wherever a cliff or a jump was,
+     which no edge of snow against snow has.) A cliff is told by its rock:
+     the boulders standing along it, the stones between them, and the dark
+     of the face below as you come over. A jump is told by nothing, as a
+     roll in the snow is not: you find it when you are on it. */
 
   // the rock: the same boulders as anywhere else on the hill, kept dark and plain
   for(const t of L.rocks){
@@ -3421,7 +3408,7 @@ function drawFlakes(){
   if(!snow){                                          // a few ice crystals hanging in the light
     ctx.fillStyle = 'rgba(255,255,255,.85)';
     for(const f of S.flakes){
-      const c = flakeAt(f); if(!c) continue;
+      const c = flakeAt(f); if(!c || c.cz < 0.8) continue;        // (only the storm's flakes are followed right in to your face)
       const s = screenOf(c);
       if(s.sx < -30 || s.sx > W+30 || s.sy < -30 || s.sy > H+30) continue;
       const r = Math.max(.4, f.r*s.k*0.06);
@@ -4294,7 +4281,7 @@ function cardHTML(){
        <button class="bigbtn" id="goBtn">Keep riding</button>`
     : `<p>${wxOf().line}<br>Turn when you feel like it.</p>
        <button class="bigbtn" id="goBtn">Drop in</button>`;
-  const tally = bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
+  const tally = !GAME ? '' : bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
                          : '<div class="how tally">Pop the little puffs of snow as you go, if you like. Air counts too.</div>';
   return `<h1>POWDER</h1>${body}
     <div class="how">${how}</div>${tally}
