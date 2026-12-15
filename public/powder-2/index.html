@@ -1697,6 +1697,8 @@ function update(dt){
   const stopping = S.bothT > 0.32 || S.checkT > 0.25;
   if(stopping && S.brake < 0.05) S.brakeDir = S.checkT > 0.25 ? Math.sign(S.yaw) : (stance === 'goofy' && ride !== 'skis' ? 1 : -1);
   S.brake += ((stopping ? 1 : 0) - S.brake) * (1 - Math.exp(-dt / 0.25));
+  { const head = S.yaw + (S.checkT > 0 ? 0 : (S.brakeDir || -1) * 0.5 * S.brake);                  // which way across the hill the skis point
+    S.lead = (S.lead || 0) + (clamp(Math.sin(head) / 0.75, -1, 1) - (S.lead || 0)) * (1 - Math.exp(-dt / 0.35)); }
   const wMax = Math.min(W_CAP, A_LAT * (1 - LEGS.soft[0] * tf) / Math.max(S.v, 4));
   const want = S.air ? 0 : clamp(aX * 3.4, -wMax, wMax);          // in the air the board has nothing to turn on
   S.turn += (want - S.turn) * (1 - Math.exp(-dt / (0.22 + LEGS.soft[1] * tf)));
@@ -1816,6 +1818,7 @@ function update(dt){
         S.lastAir = S.airT; S.lastAirAt = S.rt;
         const n = Math.round(clamp(10 + imp*4.5, 12, 40));
         puff(-1, n); puff(1, n);
+        deckSnow(0, clamp(0.10 + imp * 0.055, 0, 0.6));      // and some of it comes down on the board
         sfx('land', 0, clamp(imp / 8, .35, 1));
         gain(Math.round(S.airT));                      // air is worth a little: one a second
       }
@@ -1876,6 +1879,7 @@ function update(dt){
     const n = Math.random() < clamp(S.v / 9, 0.15, 1) * S.brake ? 2 : 0;
     if(n){ puff(-1, n); puff(1, n); }
   }
+  deckSnow(dt, 0);
   updateFx(dt);
 }
 function gain(n){
@@ -2008,7 +2012,7 @@ const WEATHERS = {
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   fog:   { name: 'Flat light', sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
            sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field in flat light, and nowhere to be.' },
-  snow:  { name: 'Dumping', sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
+  snow:  { name: 'Dumping', deck: 0.030, sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
@@ -3983,6 +3987,46 @@ function rigSetup(){
           cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
           h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
           lift: Math.sin(S.bob) * 0.008 * (1 - e) };
+  /* Where the board is and which way it points come from all of the above.
+     Its SHAPE does not: standing on a board you never see it change. Through
+     a lens this wide, every lean and swing redrew the outline — a fifth
+     longer in a stop than in a left turn, and skewed ten degrees — which a
+     plain deck hid and a deck with snow on it did not. So the kit is projected
+     once, in one fixed posture (kitPt), and that picture is only ever moved
+     and turned, as one stiff piece, to lie along where the board points. */
+  const on = a => { const [f, rr] = deckFR(a, 0); return rigPt(f, rr, deckH(a, 0, 0)); };
+  const F = on(RIG_FOOT), M = on(RIG_FOOT + 0.35), cF = kitPt(RIG_FOOT, 0, KIT_UP(RIG_FOOT)), cM = kitPt(RIG_FOOT + 0.35, 0, KIT_UP(RIG_FOOT + 0.35));
+  const th = Math.atan2(M[1]-F[1], M[0]-F[0]) - Math.atan2(cM[1]-cF[1], cM[0]-cF[0]);
+  rig.F = F; rig.cF = cF; rig.ct = Math.cos(th); rig.st = Math.sin(th);
+  rig.hc = rig.cs*rig.tc - rig.sn*rig.ts; rig.hs = rig.sn*rig.tc + rig.cs*rig.ts;      // the board's whole heading: the turn and the swing together
+}
+const KIT_PR = RIG_REL + Math.atan(RIG_G0), KIT_UP = a => (a - RIG_PIV) * 0.20;       // the fixed posture: the usual gaze, the usual float
+function kitPt(a, b, h){
+  const y = -a*RIG_G0 + h - RIG_EYE, cp = Math.cos(KIT_PR), sp = Math.sin(KIT_PR), cy2 = y*cp + a*sp, cz2 = -y*sp + a*cp;
+  const hyp = Math.hypot(b, cy2) || 1e-6, R = rig.kf * Math.atan2(hyp, cz2);
+  return [R*b/hyp, -R*cy2/hyp, Math.hypot(a, b, y)];
+}
+/* Two skis, two feet. They are not locked together: across a slope the uphill
+   ski runs ahead of the downhill one — your hips face down the hill, and that
+   foot is the higher of the two — so the lead passes from one to the other as
+   you come through the fall line, and while you stand resting it stays on the
+   uphill side. On top of that each foot drifts a little on its own, as the
+   snow under it gives. Every bit of it is slow, and it is a whole ski sliding
+   along its own length, boot and leg with it: the shape never changes.
+   (An earlier one slid only the inside ski, on the turn itself, and shuttled.) */
+const SKI_LEAD = 0.075;                                   // m, each way: at most half a boot between them
+function onSki(b0){                                       // from here, the deck being drawn is the one at b0 (0: a board, or neither)
+  rig.bc = b0; rig.sx = rig.sy = 0;
+  if(!b0 || ride !== 'skis') return;
+  const sd = Math.sign(b0), t = S.rt, live = clamp(S.v / 8, 0, 1) * (1 - 0.7*S.ext);
+  const own = live * (0.013*Math.sin(t*1.13 + sd*1.9) + 0.009*Math.sin(t*1.87 + sd*0.7 + 2)), gap = live * 0.006*Math.sin(t*0.83 + sd*1.2);
+  const along = sd * SKI_LEAD * (S.lead || 0) + own;
+  const p = kitPt(RIG_FOOT, b0, KIT_UP(RIG_FOOT)), q = kitPt(RIG_FOOT + 0.5, b0, KIT_UP(RIG_FOOT + 0.5)), w = kitPt(RIG_FOOT, b0 + 0.1, KIT_UP(RIG_FOOT));
+  rig.sx = (q[0] - p[0])/0.5*along + (w[0] - p[0])/0.1*gap; rig.sy = (q[1] - p[1])/0.5*along + (w[1] - p[1])/0.1*gap;
+}
+function kitAt(a, b, h){                                  // …and laid where the board is
+  const q = kitPt(a, b, h), dx = q[0] - rig.cF[0] + (rig.sx || 0), dy = q[1] - rig.cF[1] + (rig.sy || 0);
+  return [rig.F[0] + dx*rig.ct - dy*rig.st, rig.F[1] + dx*rig.st + dy*rig.ct, q[2]];
 }
 // Rider frame: f metres ahead of you, r metres to your right, h metres above the snow.
 function rigPt(f, r, h){
@@ -4000,10 +4044,9 @@ function deckFR(a, b){
   return [a2*rig.cs - b2*rig.sn, a2*rig.sn + b2*rig.cs];
 }
 function deckPt(a, b, u){
-  const [f, rr] = deckFR(a, b);
-  return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, deckH(a, b, u));
+  return kitAt(a, b, rig.flat ? u : u + KIT_UP(a));
 }
-const snowPt = (a, b) => rigPt(a*rig.cs - b*rig.sn, a*rig.sn + b*rig.cs, 0);                   // the snow surface under (a, b)
+const snowPt = (a, b) => kitAt(a, b, 0);                   // the snow surface under (a, b)
 // The deck's shade on the snow: hugging it when you ride, dropping away and
 // thinning as the snow does. The one thing on screen that measures your height.
 function deckShade(outline){
@@ -4121,6 +4164,7 @@ function drawBoardShadow(){
   ctx.fillStyle = `rgba(70,104,170,${SH_BANDS[0][2] * 1.08 * on})`;
   ctx.beginPath();
   for(const D of boardDecks()){
+    onSki(D.b0);
     /* The deck goes down the light piece by piece, not as one outline. Where
        part of it is under the snow its shadow folds back on itself — a rail
        that is dug in stays put while the middle of the board, higher, lands
@@ -4131,7 +4175,8 @@ function drawBoardShadow(){
     // that filled the gap to the other ski. Its shadow is its tip's, from the shovel forward, as the board's is its nose's.)
     const from = RIG_PIV + (D.slim ? 0.25 : 0);
     const tall = (a, u) => NOSE_SHADE * Math.max(0, (a - from)*rig.float + (a - RIG_FOOT)*rig.tip + u);
-    const cast = (a, b, u) => { const h = tall(a, u); return rigPt(a*rig.cs - b*rig.sn + sf*h, a*rig.sn + b*rig.cs + sr*h, 0); };
+    const ka = sf*rig.hc + sr*rig.hs, kb = sr*rig.hc - sf*rig.hs;                  // the light's travel, along the deck and across it
+    const cast = (a, b, u) => { const h = tall(a, u); return kitAt(a + ka*h, b + kb*h, 0); };
     let prev = null, prevTall = 0;
     for(let i=0;i<n;i++){
       const steps = i ? Math.max(1, Math.ceil(Math.abs(Rr[i][0] - Rr[i-1][0]) / 0.05)) : 1;
@@ -4145,6 +4190,7 @@ function drawBoardShadow(){
       }
     }
   }
+  onSki(0);
   ctx.fill();
 }
 /* And off the other rail, the one a turn lifts clear: snow. What the dug rail
@@ -4200,7 +4246,7 @@ function railDitch(D){
        turn.) */
     if(sd * rig.sn <= 0.002) continue;                       // the board is not turned across its path on this side: no sliver
     const bE = D.b0 + sd*D.hw(a0), fE = a0*rig.cs - bE*rig.sn, rE = a0*rig.sn + bE*rig.cs;
-    const P0 = rigPt(fE, rE, 0), P1 = rigPt(Math.min(fE - 0.2, 0.30), rE, 0);
+    const P0 = snowPt(a0, bE), T0 = rigPt(fE, rE, 0), T1 = rigPt(Math.min(fE - 0.2, 0.30), rE, 0), P1 = [P0[0] + T1[0] - T0[0], P0[1] + T1[1] - T0[1]];
     if(P1[1] - P0[1] < 2) continue;
     const tB = (H + 40 - P0[1]) / (P1[1] - P0[1]), PB = [P0[0] + (P1[0] - P0[0])*tB, H + 40];
     const K = on * clamp((dig - 0.08) / 0.16, 0, 1);
@@ -4256,13 +4302,15 @@ function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du, m){
    black in its shadow side, a broad dull sheen toward the sun — with a cuff
    where it comes down over the boot and a few folds where the knee bends it.
    (It was one flat stroke: a grey pipe.) */
-function limb(joints, col){
+function limb(joints, col, top){                          // top: where the boot's ankle is on screen. The leg starts there, and eases back to its own line above
   const N = 6, P = [];
+  const j0 = rigPt(joints[0][0], joints[0][1], joints[0][2]), ex = top ? top[0] - j0[0] : 0, ey = top ? top[1] - j0[1] : 0;
   for(let n=0;n<joints.length-1;n++){
     const A = joints[n], B = joints[n+1];
     for(let k = n ? 1 : 0; k <= N; k++){
       const t = k/N, q = rigPt(lerp(A[0],B[0],t), lerp(A[1],B[1],t), lerp(A[2],B[2],t));
-      P.push([q[0], q[1], rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)]);
+      const w = 1 - (n + t) / (joints.length - 1);
+      P.push([q[0] + ex*w, q[1] + ey*w, rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)]);
     }
   }
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -4411,6 +4459,134 @@ function deckOf(){ return DECKS.find(d => d.id === deck) || DECKS[0]; }
 // is identical either way.
 function drawBoard(){ rigSetup(); S.rails = []; ride === 'skis' ? drawSkis() : drawSnowboard(); }
 
+/* Snow on the deck. It comes for a reason, lies where snow would lie, and goes
+   when you ride away from it:
+     on   — over the buried rail in a hard turn; all over, when you throw the
+            board across to stop; a burst on landing; and out of the sky when
+            it is dumping.
+     off  — loose powder blows off a moving board, as the square of the speed,
+            from the open nose first; last of all from around the binding,
+            where the boot keeps the wind off it.
+   So at a cruise the deck is nearly clean, and at the end of a stop it is
+   half buried. Each clump has its own place on the deck and never moves from
+   it: it only builds and wears away, slowly enough that you do not see it
+   happen — you look down, and there is snow. (It was four white spots,
+   always the same four.) */
+/* How deep it lies is kept on a coarse net over the deck (DK_U along, DK_V
+   across). Where it shows is that depth against a fixed, finer grain — the
+   same low and high places every time — so it fills in as drifts with ragged
+   edges, joins up into a blanket, and wears back to the same last patches.
+   (Drawn first as a couple of hundred separate clumps, it was popcorn.) */
+const DK_U = 9, DK_V = 5, DKT_U = 288, DKT_V = 112;
+const DKLEE = Array.from({length: DK_U}, (_, i) => { const x = i/(DK_U-1); return Math.exp(-(((x - 0.13)/0.17)**2)); });   // the lee of the boot (0 just behind the foot, 1 the tip)
+const DKTH = (() => {                                             // the grain, worked out once
+  const T = new Float32Array(DKT_U*DKT_V), h = dice(90217), N = 97, R = new Float32Array(N*N).map(() => h());
+  const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let fx = x-i, fy = y-j; fx = fx*fx*(3-2*fx); fy = fy*fy*(3-2*fy);
+    const g = (p, q) => R[((p%N+N)%N)*N + (q%N+N)%N];
+    return lerp(lerp(g(i,j), g(i+1,j), fx), lerp(g(i,j+1), g(i+1,j+1), fx), fy); };
+  let lo = 9, hi = -9;
+  for(let i=0;i<DKT_U;i++) for(let j=0;j<DKT_V;j++){
+    const x = i/DKT_U, y = j/DKT_V, X = x*0.94 + y*0.16, Y = y*0.94 - x*0.22;      // (turned a little off the deck's own lines)
+    const t = 0.30*vn(X*5.0, Y*2.2) + 0.27*vn(X*12 + 13, Y*4.6 + 31) + 0.25*vn(X*27 + 40, Y*10.5 + 5) + 0.18*vn(X*56 + 7, Y*22 + 61);
+    T[i*DKT_V+j] = t; lo = Math.min(lo, t); hi = Math.max(hi, t);
+  }
+  for(let k=0;k<T.length;k++){
+    T[k] = 0.14 + 0.84*(T[k]-lo)/(hi-lo);
+    if(h() < 0.022) T[k] = Math.max(0.10, T[k] - 0.10 - 0.16*h());                  // loose grains, lying out ahead of each drift
+  }
+  return T;
+})();
+function deckSnowInit(){
+  S.dkM = new Float32Array(DK_U*DK_V);
+  for(let i=0;i<DK_U;i++) for(let j=0;j<DK_V;j++) S.dkM[i*DK_V+j] = 0.06 + 0.30*DKLEE[i];
+  S.dkS = S.dkM.slice();
+}
+function deckSnow(dt, hit){
+  if(!S.dkM) deckSnowInit();
+  const M = S.dkM, D = S.dkS, v = S.air ? Math.max(S.v, 6) : S.v;
+  const turn = S.air ? 0 : clamp(Math.abs(S.turn) * S.v / 8 - 0.15, 0, 1), dug = Math.sign(S.turn);
+  const stop = S.air ? 0 : S.brake * clamp(S.v / 6, 0, 1);
+  const fall = wxOf().deck || 0;
+  const wind = 0.50 * (v/10)**2, k = 1 - Math.exp(-dt / 0.30);
+  for(let i=0;i<DK_U;i++){
+    const x = i/(DK_U-1), lee = DKLEE[i], low = 1 - 0.65*x;                 // low: back where the board rides deep
+    const keep = 0.04 + 0.24*lee;                                           // what is packed in round the binding does not blow away
+    for(let j=0;j<DK_V;j++){
+      const n = i*DK_V + j, w = j/(DK_V-1)*2 - 1, rail = clamp(0.5 + 0.75*w*dug, 0, 1);      // in over the dug rail
+      const on = (0.55*turn*rail*rail*low + 1.30*stop*(0.50 + 0.50*low) + fall) * (1 - M[n]);
+      const off = M[n] > keep ? wind * (0.45 + 0.75*x) * (1 - 0.72*lee) * (M[n] - keep) : 0;
+      M[n] += (on - off) * dt;
+      if(hit) M[n] += hit * (0.45 + 0.55*low) * (1 - M[n]);
+      D[n] += (M[n] - D[n]) * k;
+    }
+  }
+}
+/* Painted onto a small flat picture of the deck a dozen times a second, and
+   that picture laid over the board in strips, through the same lens as the
+   board itself. (Drawn as shapes it looked the same and took thirty
+   milliseconds a frame.) */
+const DKCV = [null, null];
+function paintDeckSnow(which, cols, v0, geom, HW){
+  const { F0, TIP, WIDE, hw, m: NM } = geom, A0 = F0 - 0.13, rim = Math.min(0.030, HW*0.30);
+  const D = S.dkS, wx = wxOf();
+  let K = DKCV[which];
+  if(!K || K.cv.height !== cols){
+    const cv = document.createElement('canvas'); cv.width = DKT_U; cv.height = cols;
+    const g = cv.getContext('2d'); K = DKCV[which] = { cv, g, im: g.createImageData(DKT_U, cols), F: new Float32Array(DKT_U*cols) };
+  }
+  const { im, F } = K, px = im.data;
+  for(let i=0;i<DKT_U;i++){
+    const a = A0 + (TIP - A0)*i/(DKT_U-1), wa = noseW(Math.min(a, TIP), WIDE, TIP, hw, NM), bare = 0.55 * clamp((a - WIDE)/(TIP - WIDE), 0, 1)**2;
+    const p = i/(DKT_U-1)*(DK_U-1), i0 = Math.min(DK_U-2, p|0), fp = p - i0;
+    for(let j=0;j<cols;j++){
+      const q = j/(cols-1)*(DK_V-1), j0 = Math.min(DK_V-2, q|0), fq = q - j0, A = i0*DK_V + j0, B = A + DK_V;
+      const m = (D[A]*(1-fp) + D[B]*fp)*(1-fq) + (D[A+1]*(1-fp) + D[B+1]*fp)*fq;
+      /* None on the rim, and little on the nose. White snow running off the
+         edge of the board onto white ground takes a bite out of its outline,
+         and the eye reads that as the board changing shape. */
+      const sd = j*2 < cols ? 1 : 2, wob = 1.15 + 0.45*Math.sin(i*0.071*sd + sd*2.1) + 0.30*Math.sin(i*0.19 + sd*4.0);      // (a ragged margin, not a ruled one)
+      const e = clamp((wa - Math.abs(j/(cols-1)*2 - 1)*HW - 0.004) / (rim*wob), 0, 1), edge = (1 - e)*(1 - e);
+      F[i*cols+j] = clamp((m - edge - bare - DKTH[i*DKT_V + j + v0] + 0.085) / 0.17, 0, 1) * Math.min(1, e*3);      // 0 bare, 1 lying deep; thin at the edges, the deck showing through
+    }
+  }
+  const sunA = SUN_AZ - S.yaw, di = Math.round(Math.cos(sunA)*2), dj = Math.round(Math.sin(sunA)*2);       // a step toward the sun
+  const hi = mix3(wx.lit, [250,252,255], 0.5), lo = mix3(wx.lit, [136,158,198], 0.34 + 0.30*SUNK);
+  for(let i=0;i<DKT_U;i++) for(let j=0;j<cols;j++){
+    const f = F[i*cols+j], o = (j*DKT_U + i)*4;
+    if(f <= 0){ px[o+3] = 0; continue; }
+    const i2 = clamp(i - di, 0, DKT_U-1), j2 = clamp(j - dj, 0, cols-1), i3 = clamp(i + di, 0, DKT_U-1), j3 = clamp(j + dj, 0, cols-1);
+    const t = clamp((F[i3*cols+j3] - F[i2*cols+j2]) * 1.1, 0, 0.8);               // higher toward the sun than away from it: this bit is in its own shade
+    px[o] = lerp(hi[0], lo[0], t); px[o+1] = lerp(hi[1], lo[1], t); px[o+2] = lerp(hi[2], lo[2], t);
+    px[o+3] = 255 * f * (2 - f);
+  }
+  K.g.putImageData(im, 0, 0);
+  K.at = S.rt; K.run = S.dkM;
+  return K;
+}
+function drawDeckSnow(geom, b0, rocker, outline, which){
+  if(!S.dkS) deckSnowInit();
+  const { F0, TIP, WIDE, hw } = geom, A0 = F0 - 0.13, LEN = TIP - A0, HW = hw(WIDE) + 0.004;
+  const cols = b0 ? 48 : DKT_V, v0 = b0 && which ? 60 : 0;
+  let K = DKCV[which];
+  if(!K || K.cv.height !== cols || K.run !== S.dkM || K.wx !== weather || Math.abs(S.rt - K.at) > 0.08){ K = paintDeckSnow(which, cols, v0, geom, HW); K.wx = weather; }
+  const lift = a => a > WIDE ? rocker * ((a - WIDE)/(TIP - WIDE))**2 : 0;
+  ctx.save();
+  ctx.beginPath(); outline.forEach((q, n) => n ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.clip();
+  const N = 18, sw = DKT_U/N;
+  for(let n=0;n<N;n++){                                          // each strip a sheared rectangle, which over three centimetres is all the lens does
+    const a0 = A0 + LEN*n/N, a1 = A0 + LEN*(n+1)/N, u0 = lift(a0) + 0.002, u1 = lift(a1) + 0.002;
+    const p = deckPt(a0, b0 - HW, u0), q = deckPt(a0, b0 + HW, u0), p1 = deckPt(a1, b0 - HW, u1), q1 = deckPt(a1, b0 + HW, u1);
+    const ax = ((p1[0]-p[0]) + (q1[0]-q[0]))/2/sw, ay = ((p1[1]-p[1]) + (q1[1]-q[1]))/2/sw;
+    const vx = ((q[0]-p[0]) + (q1[0]-p1[0]))/2/cols, vy = ((q[1]-p[1]) + (q1[1]-p1[1]))/2/cols;
+    const cx = (p[0]+q[0]+p1[0]+q1[0])/4, cy = (p[1]+q[1]+p1[1]+q1[1])/4, over = 1.3/Math.max(0.2, Math.hypot(ax, ay));   // (lapped by a pixel, or the joins show as hairlines)
+    ctx.save();
+    ctx.transform(ax, ay, vx, vy, cx, cy);
+    const sx = n*sw, ex = Math.min(over, DKT_U - sx - sw);
+    ctx.drawImage(K.cv, sx, 0, sw + ex, cols, -sw/2, -cols/2, sw + ex, cols);
+    ctx.restore();
+  }
+  ctx.restore();
+}
 function drawSnowboard(){
   const s = stance === 'goofy' ? -1 : 1;                // regular: left foot forward, toes to the right
   const { F0, TIP, WIDE, hw, m: NM } = boardGeom();           // a powder shape: see boardGeom
@@ -4443,16 +4619,6 @@ function drawSnowboard(){
     ctx.restore();
   }
   poly(out, null, D.edge, 1.5);
-  // snow riding on the deck
-  // (a full scatter on the plain deck, where it is the only decoration; just a dusting over a graphic)
-  const snow = D.art ? [[0.13,0.060,0.034,0.022,2],[0.50,-0.045,0.026,0.018,3]]
-                     : [[0.34,-0.035,0.062,0.036,1],[0.21,0.052,0.046,0.030,2],[0.46,0.030,0.036,0.024,3],[0.28,0.085,0.022,0.016,4]];
-  for(const [ca, cb, ra, rb, sd] of snow){
-    const pts = [];
-    for(let k=0;k<11;k++){ const t = k/11*6.2832, j = 0.72 + 0.5*rnd(k, sd, 81); pts.push(deckPt(F0 + ca + ra*j*Math.cos(t), s*cb + rb*j*Math.sin(t), 0.004)); }
-    poly(pts, 'rgba(248,251,255,.94)', 'rgba(110,132,168,.28)', 1);
-  }
-
   /* The front foot. Boot frame: p metres from heel toward toe, q metres across
      the foot toward the nose. The binding is turned well toward the nose —
      getting on for 45 degrees, which is how Eben sets his front foot (most
@@ -4465,6 +4631,7 @@ function drawSnowboard(){
   const plate = [];                                                              // the binding's baseplate: a rounded tray a little bigger than the sole
   for(let i=0;i<28;i++){ const t = i/28 * 6.2832, c = Math.cos(t), sn = Math.sin(t); plate.push(bootPt(0.003 + 0.172*Math.sign(c)*Math.abs(c)**0.62, 0.088*Math.sign(sn)*Math.abs(sn)**0.62, 0.012)); }
   poly(plate, '#06080b', 'rgba(150,176,200,.30)', 1);
+  drawDeckSnow(boardGeom(), 0, 0.05, out, 0);                                       // over the plate, round the boot
   const BO = { p0: -0.150, p1: 0.156, pb: 0.070, pr: 0.030, wHeel: 0.062, wBall: 0.078, hToe: 0.080, rise: 0.62, round: 0.070, base: 0.018, c0: [8,10,13], c1: [60,68,78] };
   const boot = bootLoft(bootPt, BO);
   // the toe cap's seam, and the lacing up the instep
@@ -4482,8 +4649,9 @@ function drawSnowboard(){
   const [aa, ab] = bootAB(-0.10, 0);
   const [af, ar] = deckFR(aa, ab);
   const leg = [[af - 0.012, ar, 0.14, 0.100], [0.085, ar*0.55, 0.44, 0.165], [-0.02, 0, 0.62, 0.215]];   // baggy above, but the cuff stops at the front of the boot
-  limb(leg, '#2b333e');
-  const hl = leg.map(([f, r, h]) => rigPt(f, r - s*0.022, h + 0.02));                                // a little light on the cloth
+  const ank = deckPt(aa - 0.012, ab, 0.14), j0 = rigPt(leg[0][0], leg[0][1], leg[0][2]);
+  limb(leg, '#2b333e', ank);
+  const hl = leg.map(([f, r, h], n) => { const q = rigPt(f, r - s*0.022, h + 0.02), w = 1 - n/2; return [q[0] + (ank[0]-j0[0])*w, q[1] + (ank[1]-j0[1])*w]; });                                // a little light on the cloth
   ctx.strokeStyle = 'rgba(140,164,194,.16)'; ctx.lineWidth = rig.kf * 0.036; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath(); ctx.moveTo(hl[0][0], hl[0][1]); ctx.lineTo(hl[1][0], hl[1][1]); ctx.lineTo(hl[2][0], hl[2][1]); ctx.stroke();
 }
@@ -4500,28 +4668,30 @@ function drawSkis(){
   const decks = boardDecks();
   [-1, 1].forEach((side, n) => {
     const { b0, TIP, WIDE, hw, m: NM } = skiGeom(side);
-    rig.bc = b0;
+    onSki(b0);
     deckShade(du => deckOutline(-0.2, WIDE, TIP, a => hw(a) + 0.016, 0.03, b0 + 0.010, du, NM));
     railDitch(decks[n]);
     railSpray(decks[n]);
   });
   for(const side of [-1, 1]){
     const { b0, F0, TIP, WIDE, hw, m: NM, rocker } = skiGeom(side);
-    rig.bc = b0;
+    onSki(b0);
     const t0 = deckPt(F0, b0, 0), t1 = deckPt(TIP, b0, rocker);
     const g = ctx.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
     const D = deckOf();
     g.addColorStop(0, D.base[0]); g.addColorStop(.6, D.base[1]); g.addColorStop(1, D.base[2]);
-    poly(deckOutline(-0.2, WIDE, TIP, hw, rocker, b0, 0, NM), g, D.edge, 1.4);
+    const out = deckOutline(-0.2, WIDE, TIP, hw, rocker, b0, 0, NM);
+    poly(out, g, D.edge, 1.4);
+    drawDeckSnow({ F0, TIP, WIDE, hw, m: NM }, b0, rocker, out, side > 0 ? 1 : 0);
     const skPt = (pp, q, u) => deckPt(F0 + pp, b0 + q, u);
     const SO = { p0: -0.140, p1: 0.165, pb: 0.080, pr: 0.040, wHeel: 0.044, wBall: 0.051, hToe: 0.090, rise: 0.55, round: 0.060, base: 0.014, c0: [8,10,13], c1: [58,66,76] };
     const boot = bootLoft(skPt, SO);
     bootStrap(boot, skPt, 0.030, 0.052, side, SO);                               // two buckles over the instep
     bootStrap(boot, skPt, 0.086, 0.106, side, SO);
     const a0 = F0 - 0.07, f0 = a0*rig.cs - b0*rig.sn, r0 = a0*rig.sn + b0*rig.cs;
-    limb([[f0, r0, 0.18, 0.150], [0.12, r0*0.8, 0.44, 0.182], [0.0, r0*0.6, 0.62, 0.21]], '#2b333e');
+    limb([[f0, r0, 0.18, 0.150], [0.12, r0*0.8, 0.44, 0.182], [0.0, r0*0.6, 0.62, 0.21]], '#2b333e', deckPt(a0, b0, 0.18));
   }
-  rig.bc = 0;
+  onSki(0);
 }
 
 function drawVignette(){
