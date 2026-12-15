@@ -1840,16 +1840,38 @@ const FOG = HAZE;
    hazeD  — the same, for the snow underfoot
    hide   — how much of the far ranges the air swallows (hideTop: and of the sky overhead)
    veil   — a band of the air's own white along the snow's far edge (1), and a grain of far snow in it (2)
+   flat   — [from, to] metres over which a tree loses its detail and becomes one grey shape (see flatOf)
    flakes — how many are in the air around you, and how fast they fall */
 const WEATHERS = {
   sun:   { name: 'Sunny',   sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
-  fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1,
+  fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
            sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field somewhere in the fog, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2,
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
+/* A thing seen through fog is not a faded copy of itself. Its darks lift
+   toward the fog and its lights sink toward it, and they meet long before
+   the thing itself is gone: at any distance it is one flat grey shape, a
+   little darker than the air, with nothing inside it. Then it thins and is
+   not there.
+   Fading a tree's picture toward the fog's colour does something else. The
+   green fades, but the snow on its boughs — which sits along its outline —
+   starts brighter than the fog and STAYS brighter all the way out. So a far
+   tree was a pale ghost with a white edge, which read as a tree caked in
+   snow; and then, closer, it was a green tree with hardly any. So in fog and
+   in falling snow a tree goes through two stages on its way out: first all
+   of it is drawn toward one grey (TREE_SIL) — by `flat` it is a plain grey
+   fir-shape — and that shape is what the fog then takes. Coming the other
+   way: nothing, a grey triangle, a tree. In clear weather there is none of
+   this: TREE_SIL is null. */
+let TREE_SIL = null;
+function flatOf(cz){
+  if(!TREE_SIL) return 0;
+  const f = wxOf().flat, u = clamp((cz - f[0]) / (f[1] - f[0]), 0, 1);
+  return u*u*(3 - 2*u);
+}
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
   const q = wxOf();
   return clamp(Math.pow(Math.max(cz, 0) / q.fogD, q.fogP), 0, q.fogMax);
@@ -1859,6 +1881,7 @@ function applyWeather(){
   SUNK = q.sunK;
   for(let i=0;i<3;i++) HAZE[i] = q.haze[i];
   HAZE_D = q.hazeD; SNOW_LIT = q.lit;
+  TREE_SIL = q.flat ? mix3(q.haze, [58, 74, 80], 0.52) : null;
   buildSnowCol();
   treeKinds = null;                      // their haze layer is painted in the air's colour
   if(S) makeFlakes();
@@ -2056,7 +2079,7 @@ function drawLip(L){
 }
 function drawPebbles(L){
   const fogT = fogOf(L.cz);
-  const body = fogMix([42, 43, 52], fogT), lit = fogMix([74, 73, 82], fogT), cap = fogMix([246, 251, 255], fogT * .6);
+  const body = fogMix([42, 43, 52], fogT), lit = fogMix([74, 73, 82], fogT), cap = fogMix([246, 251, 255], fogT * (TREE_SIL ? 1 : .6));     // (in fog a stone's snow cap goes with the stone, not after it)
   for(const b of L.pebs){
     if(b.a < 0.03) continue;
     const { k, p, R } = b, cx = p.sx, cy = p.sy - R*0.42;          // sunk a little into the snow, not balanced on it
@@ -3015,14 +3038,15 @@ function buildTrees(){
   treeKinds = [];
   for(let k=0;k<TREE_KINDS;k++){
     const base = chain(g => paintTree(g, k, 0));
-    const fog = base.map(c => {
+    const cut = col => base.map(c => {                  // the same shape in one flat colour
       const f = document.createElement('canvas'); f.width = c.width; f.height = c.height;
       const g = f.getContext('2d');
       g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-in';
-      g.fillStyle = `rgb(${FOG[0]},${FOG[1]},${FOG[2]})`; g.fillRect(0, 0, f.width, f.height);
+      g.fillStyle = rgb(col); g.fillRect(0, 0, f.width, f.height);
       return f;
     });
-    treeKinds.push({ green: GREENS[k % GREENS.length], base, fog,
+    const fog = cut(FOG), grey = TREE_SIL ? cut(TREE_SIL) : null;
+    treeKinds.push({ green: GREENS[k % GREENS.length], base, fog, grey,
                      lit: [chain(g => paintTree(g, k, 1)), chain(g => paintTree(g, k, 2))] });
   }
 }
@@ -3038,7 +3062,8 @@ function poolSprite(){                               // the shade in a tree well
   return poolCV;
 }
 function drawTree(t){
-  const p = t.p, q = t.q, fogT = fogOf(p.cz);
+  const p = t.p, q = t.q, fogT = fogOf(p.cz), fl = flatOf(p.cz);
+  const air = c => fogMix(fl > 0 ? mix3(c, TREE_SIL, fl) : c, fogT);       // a colour of the tree's, as the air leaves it
   /* The trunk axis in screen space — leaning back uphill, so it is no longer
      vertical. Every part of the tree is laid out along it.
      Boulders opt out. The lean is honest perspective: base and crown share a
@@ -3111,7 +3136,7 @@ function drawTree(t){
     const body = fogMix(grey, fogT);
     const lit  = fogMix(t.dark ? [grey[0]+20, grey[1]+22, grey[2]+26] : [grey[0]+46, grey[1]+48, grey[2]+52], fogT);
     const belly = fogMix([grey[0]*.74, grey[1]*.74, grey[2]*.78], fogT);
-    const cap  = fogMix([246,251,255], fogT*.6);
+    const cap  = fogMix([246,251,255], fogT * (TREE_SIL ? 1 : .6));
     const sdK = t.seed !== undefined ? t.seed : t.key.length;
     const seat = wpx * (wry / wr);                     // how far the near edge of the footprint lies below its middle
     // the stone: an angular round, its crown where the old one's was, its widest a little above the snow, the rest below
@@ -3181,7 +3206,7 @@ function drawTree(t){
 
   if(wpx < 2.4){                                     // far enough away to be a smudge
     const w = Math.max(.8, wpx);
-    ctx.fillStyle = fogMix(mix3(K.green, [214,226,244], 0.42), fogT);       // a far fir is as much snow as needle
+    ctx.fillStyle = air(mix3(K.green, [214,226,244], 0.42));       // a far fir is as much snow as needle
     ctx.beginPath();
     const a = A(1,0), b = A(0, w), c = A(0, -w);
     ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.lineTo(c[0],c[1]); ctx.closePath(); ctx.fill();
@@ -3220,13 +3245,13 @@ function drawTree(t){
     return [a[0] + uX*d, a[1] + uY*d];
   };
   const t2 = A(0.22, -trw*0.86), t3 = A(0.22, trw*0.86);
-  ctx.fillStyle = fogMix([44,32,24], fogT);
+  ctx.fillStyle = air([44,32,24]);
   ctx.beginPath(); ctx.moveTo(t3[0], t3[1]);
   for(let n=0;n<=18;n++){ const f = foot(trw * Math.cos(Math.PI * n/18)); ctx.lineTo(f[0], f[1]); }
   ctx.lineTo(t2[0], t2[1]); ctx.closePath(); ctx.fill();
   if(trw > 1.6){
     const e2 = A(0.22, trw*litSide*0.22), e3 = A(0.22, trw*litSide*0.86);
-    ctx.fillStyle = fogMix([74,56,42], fogT);
+    ctx.fillStyle = air([74,56,42]);
     ctx.beginPath(); ctx.moveTo(e3[0], e3[1]);
     for(let n=0;n<=8;n++){ const f = foot(trw * litSide * Math.cos(1.318 * n/8)); ctx.lineTo(f[0], f[1]); }
     ctx.lineTo(e2[0], e2[1]); ctx.closePath(); ctx.fill();
@@ -3248,7 +3273,8 @@ function drawTree(t){
        that was a hundredth of nothing; in falling snow a tree twelve metres
        off is an eighth gone into the white, and every one of them snapped
        clear as you came up to it. */
-    if(fogT > 0.02){ ctx.globalAlpha *= fogT; ctx.drawImage(K.fog[1], 0, 0, TS_W, TS_H); }
+    if(fl > 0.02){ const ga = ctx.globalAlpha; ctx.globalAlpha = ga * fl; ctx.drawImage(K.grey[0], 0, 0, TS_W, TS_H); ctx.globalAlpha = ga; }
+    if(fogT > 0.02){ ctx.globalAlpha *= fogT; ctx.drawImage(K.fog[TREE_SIL ? 0 : 1], 0, 0, TS_W, TS_H); }
     ctx.restore();
     return;
   }
@@ -3260,9 +3286,15 @@ function drawTree(t){
     ctx.drawImage(K.lit[litSide*mir > 0 ? 0 : 1][lv], -TS_CX, -TS_Y0, TS_W, TS_H);
     ctx.globalAlpha = base;
   }
+  if(fl > 0.02){ const ga = ctx.globalAlpha; ctx.globalAlpha = ga * fl; ctx.drawImage(K.grey[lv], -TS_CX, -TS_Y0, TS_W, TS_H); ctx.globalAlpha = ga; }
   if(fogT > 0.03){
     ctx.globalAlpha *= fogT;
-    ctx.drawImage(K.fog[Math.max(1, lv)], -TS_CX, -TS_Y0, TS_W, TS_H);
+    /* (In clear weather the haze layer is drawn from a picture half the
+       size, which nobody can see at a few percent. In fog it is most of what
+       is drawn, and a half-size picture's edge is softer than the tree's —
+       so the rim of the tree, its snow, got less fog than the rest of it.
+       Same size as the tree there.) */
+    ctx.drawImage(K.fog[TREE_SIL ? lv : Math.max(1, lv)], -TS_CX, -TS_Y0, TS_W, TS_H);
   }
   ctx.restore();
 }
