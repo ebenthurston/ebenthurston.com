@@ -1791,19 +1791,25 @@ function updateFx(dt){
      wavers a little as it falls — enough that they are not on rails, never
      enough to compete with your speed. (For one version the snow blew about
      at three or four metres a second on its own. It looked busy, and it hid
-     the one thing falling snow is good for: showing you moving through it.)
+     the one thing falling snow is good for: showing you moving through it.
+     And for several it FELL at two or three metres a second, which is rain:
+     a real flake comes down at about one. At that rate the flakes streaked
+     down the frame even while you crept along, so how fast they went had
+     little to do with how fast you did. Now nearly all of a flake's motion
+     across the screen is yours: stop, and they hang and sink; go, and they
+     come at you just as fast as you go.)
      Each keeps its own velocity, so the dash it is drawn as points the way
      it is really going. */
   { const [, f0, f1] = wxOf().flakes, snow = weather === 'snow', t = S.t;
-    const gx = snow ? 0.25 + 0.40*Math.sin(t*0.29) + 0.25*Math.sin(t*0.83 + 1.0) : 0;    // the wind: across the hill…
-    const gz = snow ? 0.20*Math.sin(t*0.41 + 2.0) : 0;                                   // …and a little along it
+    const gx = snow ? 0.12 + 0.18*Math.sin(t*0.29) + 0.10*Math.sin(t*0.83 + 1.0) : 0;    // the wind: across the hill…
+    const gz = snow ? 0.08*Math.sin(t*0.41 + 2.0) : 0;                                   // …and a little along it
     for(const f of S.flakes){
       const fall = f0 + f.r*f1;
       if(snow){
         const k = 0.7 + 0.5*f.r, p = f.ph;
-        f.vx = gx + k * (0.34*Math.sin(t*1.9 + p*3.1) + 0.20*Math.sin(t*3.7 + p*7.3));
-        f.vz = gz + k * (0.26*Math.cos(t*1.6 + p*4.7) + 0.14*Math.sin(t*3.1 + p*2.9));
-        f.vf = fall * (1 + 0.30*Math.sin(t*2.3 + p*5.3));
+        f.vx = gx + k * (0.16*Math.sin(t*1.9 + p*3.1) + 0.09*Math.sin(t*3.7 + p*7.3));
+        f.vz = gz + k * (0.12*Math.cos(t*1.6 + p*4.7) + 0.06*Math.sin(t*3.1 + p*2.9));
+        f.vf = fall * (1 + 0.25*Math.sin(t*2.3 + p*5.3));
       } else { f.vx = 0; f.vz = 0; f.vf = fall; }
       f.x += f.vx * dt; f.z += f.vz * dt;
       f.h += (f.vz * TANS - f.vf) * dt;                // h is height above the hill's plane: moving down the hill at a level is rising above it
@@ -1833,8 +1839,8 @@ const WEATHERS = {
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
            sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [210,215,223], lit: [211,216,224], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], flakes: [4800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,228,235], lit: [211,216,224], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
+           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], flakes: [4800, 0.45, 0.35], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -2112,9 +2118,9 @@ function render(){
   drawGround();          // the snow's tone and the shadows lying on it, laid down soft (see drawGround)
   drawDrift();
   drawSparkle();
-  let li = 0, pi = 0, veil = weather === 'snow';
+  let li = 0, pi = 0;
+  if(weather === 'snow') drawSnowVeil(0);          // the white in the air down the hill: behind everything that stands on it
   for(const t of visible){
-    if(veil && t.p.cz < 30){ drawSnowVeil(); veil = false; }       // the snow in the air down the hill: over the far trees, behind the near ones
     while(li < lips.length && lips[li].cz >= t.p.cz) drawLip(lips[li++]);
     while(pi < puffsVis.length && puffsVis[pi].cz >= t.p.cz) drawPuff(puffsVis[pi++]);
     const a = ghost(t);
@@ -2130,9 +2136,9 @@ function render(){
       ctx.restore();
     } else drawTree(t);
   }
-  if(veil) drawSnowVeil();
   while(li < lips.length) drawLip(lips[li++]);
   while(pi < puffsVis.length) drawPuff(puffsVis[pi++]);
+  if(weather === 'snow') drawSnowVeil(1);          // …and the fine grain of far snow, in front of it all
   drawFlakes();
 
   ctx.restore();
@@ -2858,7 +2864,8 @@ function drawRidges(){
   const hide = wxOf().hide;
   if(hide > 0){
     const hg = ctx.createLinearGradient(0, cam.skyMed - 340, 0, cam.skyMed + 10);
-    hg.addColorStop(0, `rgba(${HAZE.join(',')},${hide * 0.85})`); hg.addColorStop(1, `rgba(${HAZE.join(',')},${hide})`);
+    // (snowing, the white is down the hill and the sky overhead stays a darker grey — which is also what the flakes show against)
+    hg.addColorStop(0, `rgba(${HAZE.join(',')},${hide * (weather === 'snow' ? 0.35 : 0.85)})`); hg.addColorStop(1, `rgba(${HAZE.join(',')},${hide})`);
     // right down the frame, not just to the middle of the skyline: a bowl's notch lies well below that, and the snow covers the rest
     ctx.fillStyle = hg; ctx.fillRect(-340, -340, W + 680, H + 680);
   }
@@ -3227,6 +3234,13 @@ function drawTree(t){
   if(tall > TS_H * 1.2 && !fading){                             // bigger than its picture: draw it fresh (see paintTree)
     ctx.translate(-TS_CX, -TS_Y0);
     paintTree(ctx, hk % TREE_KINDS, 3, la, litSide*mir > 0 ? 1 : -1);
+    /* The air between you and it, on a tree painted fresh as much as on one
+       drawn from its picture. This path had none: a tree lost all its haze
+       in the frame it grew big enough to be painted fresh. In clear weather
+       that was a hundredth of nothing; in falling snow a tree twelve metres
+       off is an eighth gone into the white, and every one of them snapped
+       clear as you came up to it. */
+    if(fogT > 0.02){ ctx.globalAlpha *= fogT; ctx.drawImage(K.fog[1], 0, 0, TS_W, TS_H); }
     ctx.restore();
     return;
   }
@@ -3249,11 +3263,17 @@ function drawTree(t){
    between you and the far side of the valley are too small and too many to
    be anything but the air itself gone white and grainy — and without that,
    it was snowing where you stood and nowhere else.
-   Two things, laid over the far country and under the near trees:
-     a pale band, strongest along the snow's far edge and for some way below
-     it (the hill running down into it), thinning toward your feet and up
-     into the sky;
-     and in it a fine grain of falling specks, at two sizes, drifting down.
+   Two things:
+     a pale band (part 0), strongest along the snow's far edge and for some
+     way below it — the hill running down into it — thinning toward your
+     feet and up into the sky. It goes down BEHIND everything standing on
+     the snow, and the trees fade into the same white by their own distance
+     (see fogOf), so a tree comes out of the haze by degrees as you close on
+     it. (The band first went over the far trees and under the near ones,
+     with a line at thirty metres between: every tree snapped clear as it
+     crossed that line.)
+     and a fine grain of falling specks (part 1), at two sizes, drifting
+     down — in front of everything, as falling snow is.
    The grain belongs to the view down the hill, not to the glass: it slides
    sideways as you turn, exactly as the far ranges do. */
 let veilPat = null;
@@ -3271,15 +3291,18 @@ function snowVeilPattern(){
   }
   return (veilPat = ctx.createPattern(c, 'repeat'));
 }
-function drawSnowVeil(){
+function drawSnowVeil(part){
   const y0 = cam.skyMed, top = y0 - 0.55*H, bot = y0 + 0.44*H, t = S.t;
   const prof = y => y < y0 ? 0.55 + 0.45 * (y - top) / (y0 - top) : Math.pow(1 - (y - y0) / (bot - y0), 1.5);    // how much of it, by height on screen
-  const g = ctx.createLinearGradient(0, top, 0, bot), mid = (y0 - top) / (bot - top);
-  g.addColorStop(0, 'rgba(234,238,244,.10)'); g.addColorStop(mid, 'rgba(236,240,246,.40)');
-  g.addColorStop(mid + (1 - mid) * 0.3, 'rgba(236,240,246,.30)'); g.addColorStop(1, 'rgba(236,240,246,0)');
-  ctx.fillStyle = g; ctx.fillRect(-340, top, W + 680, bot - top);
+  if(part === 0){
+    const g = ctx.createLinearGradient(0, top, 0, bot), mid = (y0 - top) / (bot - top), c = HAZE.join(',');
+    g.addColorStop(0, `rgba(${c},.06)`); g.addColorStop(mid, `rgba(${c},.50)`);
+    g.addColorStop(mid + (1 - mid) * 0.3, `rgba(${c},.36)`); g.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = g; ctx.fillRect(-340, top, W + 680, bot - top);
+    return;
+  }
   const pat = snowVeilPattern(), STEP = 40;
-  for(const [sc, fall, a, wind] of [[1, 26, .60, 5], [1.75, 46, .42, 9]]){
+  for(const [sc, fall, a, wind] of [[1, 11, .60, 2], [1.75, 19, .42, 4]]){
     const span = 256 * sc;
     const ox = ((-cam.yaw * F + wind * t) % span + span) % span, oy = (fall * t) % span;
     ctx.save(); ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.fillStyle = pat;
