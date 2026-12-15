@@ -697,7 +697,7 @@ function treeRaw(i, j){
     z: z0   + (rnd(i,j,5) - .5) * SP * 0.78,
     h, soft,
     cr: h*((soft ? 0.155 : 0.135) + 0.05*rnd(i,j,8)),        // crown radius: spires, some fuller. The little ones are the same tree, a touch fuller, a metre or two tall
-    tr: soft ? 0.03 + h*0.022 : 0.11 + h*0.024,              // trunk radius
+    tr: soft ? 0.025 + h*0.014 : 0.06 + h*0.0135,            // trunk radius: a fir is about a fortieth as thick as it is tall (these were twice that)
     tint: rnd(i,j,6)
   };
 }
@@ -1581,6 +1581,12 @@ function applyPitch(){
 applyPitch();
 const THUMB_A = 0.30;   // how far a held thumb turns your head (rad)
 const GRAV   = 9.0;     // what decides whether the snow has fallen away from you
+/* Turning. YAW_MAX: how far off the fall line you can bring the board — most
+   of the way across the hill, which is what lets you check your speed right
+   down to a slow traverse (it stopped at 54°, where a 32° hill still runs
+   you up to 26 km/h whatever you do). A_LAT: the sideways pull a turn in
+   powder will hold, m/s². W_CAP: the quickest the board comes round, rad/s. */
+const YAW_MAX = 1.2, A_LAT = 9.5, W_CAP = 1.15;
 const AIR_G  = 6.2;     // what pulls you back once it has: two thirds of the real thing — a little float, but you FALL
 const POP    = 1.5;     // m/s of spring off the lip
 
@@ -1596,7 +1602,7 @@ function update(dt){
      asked for. */
   if(ctl.src !== 'mouse'){
     const want = mode === 'ride' ? steerInput() : 0;
-    ctl.u += (want - ctl.u) * (1 - Math.exp(-dt / (want ? 0.34 : 0.24)));
+    ctl.u += (want - ctl.u) * (1 - Math.exp(-dt / (want ? 0.26 : 0.20)));
     mouse.x = W/2 + F * Math.tan(ctl.u * THUMB_A);
     mouse.y = S.gazeRef || H*0.6;
   }
@@ -1615,12 +1621,21 @@ function update(dt){
      The true angle to the gaze through the lens, not a pixel offset. Turns are
      slow to start and slow to finish, and when you ask for nothing the fall
      line quietly takes the nose back downhill — let go and you just glide. */
+  /* How hard it will turn is set by how hard a turn the snow will hold: about
+     one g across, whatever your speed. So at a crawl the board comes round
+     almost on the spot, at a cruise a turn is a dozen metres across, and
+     flat out it is a long arc — you cannot whip it round at sixty. (It was a
+     fixed rate with a little taken off at speed: one and a third g at full
+     speed, and at low speed slower than a board really turns.)
+     And it answers sooner: a short quick turn used to be over before the
+     board had really begun it, which is why only long held turns did
+     anything. */
   const aX = Math.atan2(E.x - W/2, F);
-  const wMax = Math.min(0.85, 1.55 * 13 / (8 + S.v));
-  const want = S.air ? 0 : clamp(aX * 2.3, -wMax, wMax);          // in the air the board has nothing to turn on
-  S.turn += (want - S.turn) * (1 - Math.exp(-dt/0.30));
+  const wMax = Math.min(W_CAP, A_LAT / Math.max(S.v, 4));
+  const want = S.air ? 0 : clamp(aX * 3.4, -wMax, wMax);          // in the air the board has nothing to turn on
+  S.turn += (want - S.turn) * (1 - Math.exp(-dt/0.22));
   if(!S.air){
-    S.yaw = clamp(S.yaw + S.turn*dt, -0.95, 0.95);
+    S.yaw = clamp(S.yaw + S.turn*dt, -YAW_MAX, YAW_MAX);
     S.yaw -= S.yaw * (1 - Math.exp(-dt * 0.28));
     /* On a bowl's wall the hill falls away to one side of you, and that bends
        your line back toward the floor — at g·(cross-slope)/speed, which is
@@ -1633,7 +1648,7 @@ function update(dt){
        have it: at the bare figure a rider leaning into the wall for a minute
        crept up it, over the steepest part and out onto the rim.) */
     if(wdx){ const aw = Math.abs(wdx);
-      S.yaw = clamp(S.yaw - 9.81 * wdx / Math.max(S.v, 5) * clamp((aw - 0.08) / 0.30, 0, 1) * (1 + 2.5 * clamp((aw - 0.42) / 0.16, 0, 1)) * dt, -0.95, 0.95); }
+      S.yaw = clamp(S.yaw - 9.81 * wdx / Math.max(S.v, 5) * clamp((aw - 0.08) / 0.30, 0, 1) * (1 + 2.5 * clamp((aw - 0.42) / 0.16, 0, 1)) * dt, -YAW_MAX, YAW_MAX); }
   }
 
   /* ── 3. speed: gravity, and what you do about it ─────────────────────────
@@ -1649,11 +1664,20 @@ function update(dt){
     const sec = Math.sqrt(1 + sl*sl);                              // S.v is speed over the MAP; along the snow you are going S.v·sec
     const pull = 9.81 * (sl - SNOW_MU) / (1 + sl*sl);              // gravity less sliding friction, brought back onto the map
     const plough = SNOW_K * Math.pow(S.v * sec, SNOW_P) / sec;     // and the powder itself
+    /* What a turn costs. To bend your path the board has to push snow
+       sideways, and in powder it does that half skidding: a share of the
+       sideways force comes straight back at you as drag. That share is what
+       makes turning the brake — and it goes with how hard the turn is
+       (speed × rate of turn), so three quick turns cost what one long one
+       does. A little more for the base riding banked across the hill.
+       (The turn's share was two-thirds of this, and the banked share more
+       than twice — so sitting across the hill did the slowing and the
+       turning itself did little.) */
     const sy = Math.sin(S.yaw);
-    const edge = 0.24*sy*sy + 0.20*Math.abs(S.turn);
-    let acc = pull - plough - edge*S.v;
-    if(S.v < 6) acc = Math.max(acc, (6 - S.v) * 0.9);              // never left standing
-    S.v = clamp(S.v + acc*dt, 2.2, VMAX * 1.25);
+    const drag = 0.30 * Math.abs(S.turn) * S.v + 0.10 * sy*sy * S.v;
+    let acc = pull - plough - drag;
+    if(S.v < 2.4) acc = Math.max(acc, (2.4 - S.v) * 1.2);          // never quite left standing — but you can bring it down to a walk
+    S.v = clamp(S.v + acc*dt, 1.6, VMAX * 1.25);
   }
 
   const px = S.x, pz = S.z;
@@ -1692,6 +1716,11 @@ function update(dt){
       if(S.airT > 0.22){
         S.airs++;
         S.sqv -= Math.min(3.6, 0.55 * imp);
+        /* Deep snow takes some of your speed when you come down into it —
+           more the harder you land: nothing from a little pop, about a
+           sixth from the biggest drops. (Every landing rode away at exactly
+           the speed it arrived.) */
+        S.v *= 1 - clamp((imp - 2.5) * 0.022, 0, 0.17);
         S.lastAir = S.airT; S.lastAirAt = S.rt;
         const n = Math.round(clamp(10 + imp*4.5, 12, 40));
         puff(-1, n); puff(1, n);
@@ -3287,7 +3316,7 @@ function drawTreeBody(t){
      `tr` is the whole boulder, so the same number threw a platter twice its own
      width — 43px of shadow under a 21px rock — and a rock sitting on a disc it
      does not cover looks like it is hovering over it. Scale it to the body. */
-  const wr  = Math.max(1.5, p.k * (t.tr*(t.rock ? 0.95 : 2.6) + 0.30));
+  const wr  = Math.max(1.5, p.k * (t.tr*(t.rock ? 0.95 : 4.4) + 0.30));
   const wry = Math.max(0.8, wr * clamp(
     Math.sin(cam.pitch - Math.atan(surfTan(t.x, t.z)) + Math.atan(EYE/p.cz)), .05, .8));
   // More rings at lower alpha: three was enough when these were small, but on a
