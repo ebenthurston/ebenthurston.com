@@ -794,7 +794,7 @@ function makeFlakes(){
   for(let i=0;i<n;i++){
     const u = i / n, lay = u < FK_L[0][7] ? 0 : u < FK_L[0][7] + FK_L[1][7] ? 1 : 2, L = FK_L[lay];
     S.flakes.push({ lay, x: Math.random()*L[0], h: Math.random()*L[2], z: Math.random()*L[1],
-      r: snow ? .45 + Math.random()*1.1 : .35 + Math.random()*.9, ph: Math.random()*6.28 });
+      r: snow ? .45 + 1.5*Math.pow(Math.random(), 2.2) : .35 + Math.random()*.9, ph: Math.random()*6.28, vx: 0, vz: 0, vf: 0 });
   }
 }
 // where a flake is, as seen from here: {cx, cy, cz} in the camera's frame, or null if it is not to be drawn
@@ -1785,10 +1785,27 @@ function updateFx(dt){
   }
   // what is in the air only falls, and drifts a little on the wind: riding through it is the camera's doing (see flakeAt)
   if(dt > 0){ const vy = clamp((cam.y - (S.pcy ?? cam.y)) / dt, -30, 30); S.pcy = cam.y; S.camVy = (S.camVy || 0) + (vy - (S.camVy || 0)) * 0.4; }
-  { const [, f0, f1] = wxOf().flakes, snow = weather === 'snow';
+  /* In the sun and under cloud the air is still and the crystals just sink.
+     Snowing, it is a storm: a wind across the hill that comes and goes in
+     gusts and swings round, and every flake tumbling on its own inside it —
+     sideways, along the hill, and in how fast it falls — so no two near each
+     other are doing the same thing. (They all sank at one angle with a
+     faint shared wobble: tidy, and nothing like weather.) Big flakes are
+     tossed about more than small ones. Each keeps its own velocity, so the
+     dash it is drawn as points the way it is really going. */
+  { const [, f0, f1] = wxOf().flakes, snow = weather === 'snow', t = S.t;
+    const gx = snow ? 0.9 + 1.9*Math.sin(t*0.29) + 1.1*Math.sin(t*0.83 + 1.0) : 0;       // the gusts: across the hill…
+    const gz = snow ? 0.9*Math.sin(t*0.41 + 2.0) + 0.6*Math.sin(t*1.07) : 0;             // …and up and down it
     for(const f of S.flakes){
-      f.h -= (f0 + f.r*f1) * dt;
-      if(snow) f.x += (Math.sin(S.t*0.7 + f.ph) * 0.35 + 0.25) * dt;       // a light wind, and each flake's own wobble
+      const fall = f0 + f.r*f1;
+      if(snow){
+        const k = 0.7 + 0.5*f.r, p = f.ph;
+        f.vx = gx + k * (1.5*Math.sin(t*1.9 + p*3.1) + 0.9*Math.sin(t*3.7 + p*7.3));
+        f.vz = gz + k * (1.2*Math.cos(t*1.6 + p*4.7) + 0.7*Math.sin(t*3.1 + p*2.9));
+        f.vf = fall * (1 + 0.45*Math.sin(t*2.3 + p*5.3));
+      } else { f.vx = 0; f.vz = 0; f.vf = fall; }
+      f.x += f.vx * dt; f.z += f.vz * dt;
+      f.h += (f.vz * TANS - f.vf) * dt;                // h is height above the hill's plane: moving down the hill at a level is rising above it
     } }
 }
 
@@ -1815,8 +1832,8 @@ const WEATHERS = {
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
            sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
-  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,227,232], lit: [241,243,246], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#adb4bf','#bfc5ce','#d0d4da','#dbdee3','#e0e3e7'], flakes: [3800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+  snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [188,194,204], lit: [214,219,227], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
+           sky: ['#79828f','#89929f','#9aa2ad','#aab1bb','#b6bcc5'], flakes: [4800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -3239,10 +3256,7 @@ function drawFlakes(){
     }
     return;
   }
-  /* Falling snow, and a lot of it. A white flake on white snow under a white
-     sky cannot be seen at all — what you actually see out there is each flake
-     a shade DARKER than the bright air behind it, and lighter than any tree.
-     So they are a soft grey.
+  /* Falling snow, and a lot of it.
      And each is drawn as the mark it leaves in one frame of your own
      movement — from where it was against you a sixtieth of a second ago to
      where it is now. Far off, that is a dot. Close in, at speed, it is a
@@ -3253,31 +3267,34 @@ function drawFlakes(){
      trees do, and so the whole fall seemed to be travelling with you.)
      A dash is the same flake spread along its path, so the longer it is the
      fainter — a first cut drew them long and at full strength, and that was
-     not snow but a jump to light speed. Three groups by distance, each one
-     stroke. */
-  const TAU = 1/60, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0, [, f0, f1] = wxOf().flakes;
-  const B = FLK || (FLK = [[], [], [], [], [], []]), sum = [0, 0, 0, 0, 0, 0];
+     not snow but a jump to light speed. Twelve groups, each one stroke. */
+  const TAU = 1/60, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0;
+  const B = FLK || (FLK = Array.from({ length: 12 }, () => [])), sum = new Float32Array(12);
   for(const L of B) L.length = 0;
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
     const s = screenOf(c);
     if(s.sx < -40 || s.sx > W+40 || s.sy < -40 || s.sy > H+40) continue;
-    // where it stood against you a frame ago: further off by your speed, and lower by your own drop less its fall
-    const q = screenOf({ cx: c.cx, cy: c.cy + (vy + f0 + f.r*f1) * TAU, cz: c.cz + vz * TAU });
-    const b = f.lay * 2 + (c.edge ? 1 : 0);              // the far end of each layer's reach is drawn fainter: flakes ease in, they do not pop
+    // where it stood against you a frame ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
+    const q = screenOf({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
+                         cz: Math.max(0.5, c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU) });
+    const b = f.lay * 4 + (c.edge ? 2 : 0) + (f.r > 1.05 ? 1 : 0);       // layer × far end of its reach (fainter: flakes ease in) × fat or fine
     B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
+  /* White — which a flake is. It only shows because the storm's own light is
+     dim: grey sky, grey air, the snow underfoot a flat pale grey, and the
+     flakes the brightest thing in the frame. (Under a bright overcast they
+     had to be drawn grey to be seen at all, and grey flakes are ash.) */
   ctx.lineCap = 'round';
-  const marks = (b, w, col, a) => {
-    const L = B[b]; if(!L.length) return;
+  const W0 = [3.3, 2.3, 1.5], A0 = [.80, .84, .74];
+  for(let b=11;b>=0;b--){
+    const L = B[b]; if(!L.length) continue;
+    const lay = b >> 2, w = W0[lay] * (b & 1 ? 1.75 : 0.9) * (b & 2 ? 0.85 : 1);
     const len = sum[b] / (L.length / 4);                 // how long this group's dashes are running, on the whole
-    ctx.strokeStyle = `rgba(${col},${a / (1 + len / (w * 6))})`; ctx.lineWidth = w; ctx.beginPath();
+    ctx.strokeStyle = `rgba(255,255,255,${A0[lay] * (b & 2 ? 0.5 : 1) / (1 + len / (w * 6))})`; ctx.lineWidth = w; ctx.beginPath();
     for(let i=0;i<L.length;i+=4){ ctx.moveTo(L[i], L[i+1]); ctx.lineTo(L[i+2] + 0.01, L[i+3]); }
     ctx.stroke();
-  };
-  marks(5, 1.5, '132,142,162', .22); marks(4, 1.6, '132,142,162', .44);
-  marks(3, 2.1, '138,148,170', .26); marks(2, 2.5, '138,148,170', .52);
-  marks(1, 2.8, '146,156,178', .24); marks(0, 3.6, '146,156,178', .48);
+  }
   ctx.lineCap = 'butt';
 }
 let FLK = null;
