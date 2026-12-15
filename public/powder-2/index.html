@@ -2006,12 +2006,13 @@ const FOG = HAZE;
    hide   — how much of the far ranges the air swallows (hideTop: and of the sky overhead)
    veil   — a band of the air's own white along the snow's far edge (1), and a grain of far snow in it (2)
    flat   — [from, to] metres over which a tree loses its detail and becomes one grey shape (see flatOf)
-   flakes — how many are in the air around you, and how fast they fall */
+   flakes — how many are in the air around you, and how fast they fall (none but in the storm: a few white dots
+            hanging in clear or foggy air read as dots on the glass) */
 const WEATHERS = {
   sun:   { name: 'Bluebird', sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
-           sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
+           sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [0, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
   fog:   { name: 'Flat light', sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
-           sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field in flat light, and nowhere to be.' },
+           sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [0, 0.25, 0.5],  line: 'A wide-open field in flat light, and nowhere to be.' },
   snow:  { name: 'Dumping', deck: 0.030, sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
@@ -2487,7 +2488,8 @@ function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
   const lit = 0.60 * u*u*(3 - 2*u) + 0.40 * clamp((L - 0.40) / 0.30, 0, 1);
   return lit;
 }
-let gv = null, gHalf = null;
+let gv = null, gHalf = null, gExt = null, gWide = null;
+const GX = 3;                                        // points each row runs on past its ends (see gWide)
 /* The snow's tone is painted small and enlarged. Painted at full size it was a
    stack of strips, each one flat from its near edge to its far one, and any
    stretch where the light changed down the hill — the flank of a mound, a
@@ -2577,6 +2579,27 @@ function groundTone(){
     const dep = (cam.y - surfY(cam.x + f*cam.sy, cam.z + f*cam.cy)) * cam.sp + f*cam.cp;
     gHalf[r] = Math.max(f, dep) * tanH + 1.2;
   }
+  /* And that is sized for level ground. Turned hard across a hill, the snow on
+     the downhill side falls away from you as it goes: every metre of it is
+     further off, so more metres of it fit in the frame, and the rows stopped
+     short — a straight edge down the corner of the view, with bare haze past
+     it, that looked like a shadow out of nowhere. So each row also carries on,
+     on each side, until it really has left the frame: as far as the tilted
+     frame reaches from its middle (nx), at the depth the ground has there.
+     The row itself is not touched, so nothing already painted moves. */
+  if(!gWide || gWide.length !== NR*2){ gWide = new Float32Array(NR*2); gExt = new Float32Array(NR*2*GX*2); }
+  const nx = (W/2*Math.abs(Math.cos(cam.roll)) + Math.max(cam.rollY, H - cam.rollY)*Math.abs(Math.sin(cam.roll)) + 24) / F;
+  for(let r=0;r<NR;r++) for(let sd=0;sd<2;sd++){
+    const f = GROWS[r], sg = sd ? 1 : -1, depAt = l => (cam.y - surfY(cam.x + f*cam.sy + sg*l*cam.cy, cam.z + f*cam.cy - sg*l*cam.sy))*cam.sp + f*cam.cp;
+    let l = gHalf[r]; const cap = l*8;
+    for(let n=0;n<6 && l < cap;n++){ const d = depAt(l); if(l >= nx*Math.max(d, 0.45)) break; l = Math.min(cap, Math.max(l*1.25, nx*d*1.06)); }
+    gWide[r*2+sd] = l;
+    for(let m=0;m<GX;m++){
+      const q = lerp(gHalf[r], l, (m+1)/GX), wx = cam.x + f*cam.sy + sg*q*cam.cy, wz = cam.z + f*cam.cy - sg*q*cam.sy;
+      const pt = screenOf({ cz: f, cx: sg*q, cy: surfY(wx, wz) - cam.y }), o = ((r*2 + sd)*GX + m)*2;
+      gExt[o] = pt.sx; gExt[o+1] = pt.sy;
+    }
+  }
   for(let r=0;r<NR;r++){
     const f = GROWS[r], halfL = gHalf[r];
     for(let c=0;c<=NC;c++){
@@ -2620,17 +2643,24 @@ function groundTone(){
       const halfL = gHalf[r] + (gHalf[r+1] - gHalf[r]) * tm;
       const pal = snowCol[Math.min(HAZE_LV-1, ((1 - Math.exp(-fm/HAZE_D)) * HAZE_LV) | 0)];
       const X = (o, t) => gv[a+o] + (gv[b+o] - gv[a+o]) * t;
-      const g = ctx.createLinearGradient(X(0, tm), X(1, tm), X(e, tm), X(e+1, tm));
+      const XE = (sd, m, c, t) => { const o = (sd*GX + m)*2 + c, u = gExt[r*2*GX*2 + o]; return u + (gExt[(r+1)*2*GX*2 + o] - u)*t; };
+      const wl = lerp(gWide[r*2], gWide[r*2+2], tm), wr = lerp(gWide[r*2+1], gWide[r*2+3], tm);      // how far out it goes, left and right
+      const x0 = X(0, tm), y0 = X(1, tm), gx = X(e, tm) - x0, gy = X(e+1, tm) - y0, g2 = gx*gx + gy*gy || 1;
+      const ga = wl > halfL*1.001 ? Math.max(0, -((XE(0, GX-1, 0, tm) - x0)*gx + (XE(0, GX-1, 1, tm) - y0)*gy) / g2) : 0;
+      const gb = wr > halfL*1.001 ? Math.max(0, ((XE(1, GX-1, 0, tm) - x0)*gx + (XE(1, GX-1, 1, tm) - y0)*gy) / g2 - 1) : 0, gt = 1 + ga + gb;
+      const g = ctx.createLinearGradient(x0 - ga*gx, y0 - ga*gy, x0 + (1+gb)*gx, y0 + (1+gb)*gy);
+      const L0 = ga > 0 ? wl : halfL, L1 = gb > 0 ? wr : halfL;
+      const place = l => clamp((l < -halfL ? ga*(1 - (-l - halfL)/(L0 - halfL)) : l > halfL ? ga + 1 + gb*(l - halfL)/(L1 - halfL) : ga + (l + halfL)/(2*halfL)) / gt, 0, 1);
       /* Where the tone is read: on a grid shared by every strip of about this
          width, so the edge of a shadow running down the hill lines up from
          one strip to the next; and a flat stretch gets a stop at each END,
          not just its start, or the fade into the next tone smears back
          across the whole of it. */
       const step = Math.pow(2, Math.ceil(Math.log2(halfL / 26)));
-      const k1 = Math.floor(halfL / step);
+      const k0 = -Math.floor(L0 / step) - 1, k1 = Math.floor(L1 / step);
       let lastQ = -1, lastPos = 0, held = false;
-      for(let k = -k1 - 1; k <= k1 + 1; k++){
-        const l = clamp(k * step, -halfL, halfL), pos = (l + halfL) / (2*halfL);
+      for(let k = k0; k <= k1 + 1; k++){
+        const l = clamp(k * step, -L0, L1), pos = place(l);
         const qn = tone(fm, l);
         if(qn !== lastQ || k === k1 + 1){
           if(held) g.addColorStop(lastPos, pal[lastQ]);
@@ -2641,11 +2671,11 @@ function groundTone(){
       /* Drawn a hair past its far edge so no seam shows between pieces; the
          nearest strip of all runs on off the bottom of the frame. */
       ctx.beginPath();
-      for(let c=0;c<=NC;c++){
-        const o = c*2, y = r === 0 ? H + 700 : X(o+1, t0);
-        c ? ctx.lineTo(X(o, t0), y) : ctx.moveTo(X(o, t0), y);
-      }
+      if(ga > 0) for(let m=GX-1;m>=0;m--) ctx.lineTo(XE(0, m, 0, t0), r === 0 ? H + 700 : XE(0, m, 1, t0));
+      for(let c=0;c<=NC;c++){ const o = c*2; ctx.lineTo(X(o, t0), r === 0 ? H + 700 : X(o+1, t0)); }
+      if(gb > 0){ for(let m=0;m<GX;m++) ctx.lineTo(XE(1, m, 0, t0), r === 0 ? H + 700 : XE(1, m, 1, t0)); for(let m=GX-1;m>=0;m--) ctx.lineTo(XE(1, m, 0, t1), XE(1, m, 1, t1) - 1.6); }
       for(let c=NC;c>=0;c--){ const o = c*2; ctx.lineTo(X(o, t1), X(o+1, t1) - 1.6); }
+      if(ga > 0) for(let m=0;m<GX;m++) ctx.lineTo(XE(0, m, 0, t1), XE(0, m, 1, t1) - 1.6);
       ctx.closePath(); ctx.fillStyle = g; ctx.fill();
     }
   }
