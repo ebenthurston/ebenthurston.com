@@ -11,7 +11,7 @@
 <link rel="manifest" href="/powder-2/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/powder-2/icon-180.png">
 <meta http-equiv="Cache-Control" content="no-store" />
-<title>Powder 2.0 — an open field</title>
+<title>Endless Powder</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;height:100%;background:#0b1522;color:#eef4fb;overflow:hidden;
@@ -200,7 +200,7 @@ const BANK_KEY = 'powder2.points';
 let bank = 0, bankSaved = 0;
 try{ bank = bankSaved = Math.max(0, parseInt(localStorage.getItem(BANK_KEY), 10) || 0); }catch(e){}
 function saveBank(){ if(bank === bankSaved) return; try{ localStorage.setItem(BANK_KEY, String(bank)); bankSaved = bank; }catch(e){} }
-function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, weather, sound, music, full })); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, weather, sound, music, tune, full })); }catch(e){} }
 
 function resize(){
   const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
@@ -309,14 +309,26 @@ function bedStop(){
      the pad   — open, unhurried chords, each taking six seconds to arrive and
                  longer to leave, so one is always dissolving into the next.
                  They wander; there is no tune and nothing resolves hard.
-     the tone  — one steady A under all of them, as two pure notes 6 Hz apart,
+     the tone  — one steady note under all of them, as two pure notes 6 Hz apart,
                  one to each ear. On headphones the difference is felt as a
                  slow flutter (a binaural beat); on a speaker, a faint shimmer.
      the breath — the whole pad rises and falls five and a half times a minute.
      the bells — now and then, a single soft high note, left to ring.
-   Tuned to A = 432. The ride colours it only slightly: more speed and more
+   Tuned to a note you choose (432 Hz unless you change it: see TUNES). The ride colours it only slightly: more speed and more
    air let a little more light into the pad. Nothing keeps time with you. */
-const semi = n => 432 * Math.pow(2, n / 12);         // semitones from the A above middle C
+/* What the music is tuned to. The whole of it hangs off one note — the
+   steady tone underneath is that note, two and four octaves down, and every
+   chord and bell is so many semitones from it — so moving that one note
+   moves everything: lower and it is darker and slower-feeling, higher and
+   it is brighter. The choices are the pitches people ask for by number.
+   (174 is played an octave up, as 348: at 174 itself the chords would sit
+   under what a phone's speaker can make.) The 6 Hz between the two ears is
+   the same at every tuning. */
+const TUNES = [432, 528, 396, 639, 174];
+let tune = 432;
+try{ const p = JSON.parse(localStorage.getItem('powder2.prefs')) || {}; if(TUNES.includes(p.tune)) tune = p.tune; }catch(e){}
+const tuneHz = () => tune < 300 ? tune * 2 : tune;
+const semi = n => tuneHz() * Math.pow(2, n / 12);    // semitones from the tuning note
 const CHORDS = [                                      // all share the A, or lean on it kindly
   [-19, -12, -5, -3],                                 // D, open, with its ninth
   [-22, -15, -7, 0],                                  // B minor seventh
@@ -327,7 +339,7 @@ const BELLS = [5, 7, 9, 12, 14, 17];                  // D E F# A B D, above the
 let mus = null;
 function mkMusic(a, dest){
   const G = v => { const g = a.createGain(); g.gain.value = v; return g; };
-  const M = { a, next: 0, bell: 0, last: 0, n: 0, out: G(0), pad: G(1), bells: G(1) };
+  const M = { a, next: 0, bell: 0, last: 0, n: 0, out: G(0), pad: G(1), bells: G(1), keep: [] };
   const lim = a.createDynamicsCompressor();
   lim.threshold.value = -14; lim.ratio.value = 4; lim.attack.value = .02; lim.release.value = .4;
   M.lp = a.createBiquadFilter(); M.lp.type = 'lowpass'; M.lp.frequency.value = 900; M.lp.Q.value = 0.3;
@@ -343,10 +355,10 @@ function mkMusic(a, dest){
   M.bells.connect(rev); const bd = G(0.30); M.bells.connect(bd); bd.connect(M.out);
   rev.connect(wet); wet.connect(M.out); dry.connect(M.out); M.out.connect(lim); lim.connect(dest);
   // the breath
-  const br = a.createOscillator(), bg = G(0.20); br.frequency.value = 5.5/60; br.connect(bg); bg.connect(M.pad.gain); br.start();
+  const br = a.createOscillator(), bg = G(0.20); br.frequency.value = 5.5/60; br.connect(bg); bg.connect(M.pad.gain); br.start(); M.keep.push(br);
   // the tone: 6 Hz apart, one to each ear, at two octaves — the low pair for headphones, the high for a phone's speaker
-  for(const [f, v] of [[108, .050], [216, .022]]) for(const sd of [-1, 1]){
-    const o = a.createOscillator(), g = G(v); o.frequency.value = f + sd*3;
+  for(const [f, v] of [[tuneHz() / 4, .050], [tuneHz() / 2, .022]]) for(const sd of [-1, 1]){
+    const o = a.createOscillator(), g = G(v * Math.min(1.25, Math.pow(432 / tuneHz(), 0.5))); o.frequency.value = f + sd*3; M.keep.push(o);   // (a higher tone is louder to the ear at the same level)
     o.connect(g);
     if(a.createStereoPanner){ const p = a.createStereoPanner(); p.pan.value = sd; g.connect(p); p.connect(M.out); } else g.connect(M.out);
     o.start();
@@ -394,6 +406,17 @@ function musicPlan(M, until){                         // write the score a littl
 const MUS_LV = 1;
 function musicLevel(sec){                             // full while riding, held back behind the menu
   if(mus) try{ mus.out.gain.setTargetAtTime(music ? (mode === 'ride' ? MUS_LV : MUS_LV*0.4) : 0, mus.a.currentTime, sec); }catch(e){}
+}
+/* A different tuning is a different piece: the one playing is let go over a
+   second or so and a new one begun, rather than chords in two tunings
+   sounding across each other while the old ones die away. */
+function setTune(f){
+  tune = f; savePrefs();
+  if(!mus) return;
+  const old = mus; mus = null;
+  try{ old.out.gain.cancelScheduledValues(old.a.currentTime); old.out.gain.setTargetAtTime(0, old.a.currentTime, 0.35); }catch(e){}
+  setTimeout(() => { try{ for(const o of old.keep) o.stop(); old.out.disconnect(); }catch(e){} }, 2600);
+  if(started) startMusic();
 }
 function startMusic(){
   if(!music) return;
@@ -4283,7 +4306,7 @@ function cardHTML(){
        <button class="bigbtn" id="goBtn">Drop in</button>`;
   const tally = !GAME ? '' : bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
                          : '<div class="how tally">Pop the little puffs of snow as you go, if you like. Air counts too.</div>';
-  return `<h1>POWDER</h1>${body}
+  return `<h1>ENDLESS POWDER</h1>${body}
     <div class="how">${how}</div>${tally}
     <div class="groups">
       <section class="group">
@@ -4310,6 +4333,7 @@ function cardHTML(){
         <h2>Settings</h2>
         <div class="row">
           <button class="chip" id="musBtn">Music ${music ? 'on' : 'off'}</button>
+          ${music ? `<button class="chip" id="tuneBtn" aria-label="Music tuning: ${tune} hertz. Tap to change.">${tune} Hz</button>` : ''}
           <button class="chip" id="sndBtn">Snow sounds ${sound ? 'on' : 'off'}</button>
           ${FS_OK ? `<button class="chip" id="fullBtn">Full screen ${full ? 'on' : 'off'}</button>` : ''}
           ${install ? '<button class="chip" id="instBtn">Add to home screen</button>' : ''}
@@ -4330,6 +4354,8 @@ function showCard(){
   document.getElementById('musBtn').addEventListener('click', () => {
     music = !music; savePrefs(); if(started) startMusic(); musicLevel(.5); showCard();
   });
+  const tb = document.getElementById('tuneBtn');
+  if(tb) tb.addEventListener('click', () => { setTune(TUNES[(TUNES.indexOf(tune) + 1) % TUNES.length]); showCard(); });
   document.getElementById('sndBtn').addEventListener('click', () => { sound = !sound; savePrefs(); showCard(); });
   document.getElementById('deckBtn').addEventListener('click', () => {
     deck = DECKS[(DECKS.indexOf(deckOf()) + 1) % DECKS.length].id; savePrefs(); showCard();
