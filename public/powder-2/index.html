@@ -372,7 +372,8 @@ function musicPlan(M, until){                         // write the score a littl
     if(M.n === 0 || (M.n % 4 === 0 && M.last !== 0)) k = 0;                  // home every so often
     else do k = Math.floor(Math.random() * CHORDS.length); while(k === M.last);
     M.last = k; M.n++;
-    const t = M.next, hold = 13 + 6*Math.random(), up = 6, down = 9, end = t + hold + down;
+    // (the very first chord of a piece comes in quickly — a second and a half, not six — so a tuning you have just picked answers at once)
+    const t = M.next, hold = 13 + 6*Math.random(), up = M.n === 1 ? 1.5 : 6, down = 9, end = t + hold + down;
     CHORDS[k].forEach((nn, v) => {
       const f = semi(nn), st = t + v * (0.5 + 0.9*Math.random());            // the notes do not all arrive together
       const g = a.createGain();
@@ -404,26 +405,30 @@ function musicPlan(M, until){                         // write the score a littl
   }
 }
 const MUS_LV = 1;
-function musicLevel(sec){                             // full while riding, held back behind the menu
-  if(mus) try{ mus.out.gain.setTargetAtTime(music ? (mode === 'ride' ? MUS_LV : MUS_LV*0.4) : 0, mus.a.currentTime, sec); }catch(e){}
+/* Full while riding; held well back behind the menu when you have paused;
+   and on the start screen, before a run, most of the way up — there it is a
+   sample of the tuning you are choosing, and has to be heard. */
+function musicLevel(sec){
+  if(mus) try{ mus.out.gain.setTargetAtTime(music ? MUS_LV * (mode === 'ride' ? 1 : started ? 0.4 : 0.8) : 0, mus.a.currentTime, sec); }catch(e){}
 }
 /* A different tuning is a different piece: the one playing is let go over a
    second or so and a new one begun, rather than chords in two tunings
    sounding across each other while the old ones die away. */
 function setTune(f){
   tune = f; savePrefs();
-  if(!mus) return;
+  if(!mus){ startMusic(true); return; }               // nothing playing yet (the start screen): begin, in the tuning just picked
   const old = mus; mus = null;
   try{ old.out.gain.cancelScheduledValues(old.a.currentTime); old.out.gain.setTargetAtTime(0, old.a.currentTime, 0.35); }catch(e){}
   setTimeout(() => { try{ for(const o of old.keep) o.stop(); old.out.disconnect(); }catch(e){} }, 2600);
-  if(started) startMusic();
+  startMusic(true);                                   // on the start screen too: picking a tuning plays it
 }
-function startMusic(){
+function startMusic(quick){
   if(!music) return;
   try{
     const a = ac();
+    if(a.state === 'suspended') a.resume();           // (it may be the first sound the page has made: the start screen can play a sample)
     if(!mus){ mus = mkMusic(a, a.destination); mus.start = mus.next = a.currentTime + .1; }
-    musicLevel(1.6);
+    musicLevel(quick ? 0.45 : 1.6);
   }catch(e){ mus = null; }
 }
 function musicTick(){                                 // a few times a second, from the loop
@@ -4352,7 +4357,7 @@ function showCard(){
   if(fb) fb.addEventListener('click', () => { full = !full; savePrefs(); goFull(full); showCard(); });
   document.getElementById('rideBtn').addEventListener('click', () => { ride = ride === 'board' ? 'skis' : 'board'; savePrefs(); showCard(); });
   document.getElementById('musBtn').addEventListener('click', () => {
-    music = !music; savePrefs(); if(started) startMusic(); musicLevel(.5); showCard();
+    music = !music; savePrefs(); startMusic(true); musicLevel(.5); showCard();          // (turning it on plays it, start screen included)
   });
   const tb = document.getElementById('tuneBtn');
   if(tb) tb.addEventListener('click', () => { setTune(TUNES[(TUNES.indexOf(tune) + 1) % TUNES.length]); showCard(); });
