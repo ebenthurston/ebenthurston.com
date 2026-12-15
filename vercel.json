@@ -35,6 +35,16 @@
       "source": "/insights/zoom-showed-a-list-the-studio-needed-one-button/",
       "destination": "/insights/vibe-coded-one-button/",
       "statusCode": 301
+    },
+    {
+      "source": "/powder-2",
+      "destination": "https://eternalpowder.com/",
+      "statusCode": 301
+    },
+    {
+      "source": "/powder-2/:path*",
+      "destination": "https://eternalpowder.com/",
+      "statusCode": 301
     }
   ],
   "headers": [

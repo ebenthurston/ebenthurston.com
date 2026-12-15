@@ -31,6 +31,7 @@ Single-file interactive simulations (vanilla JavaScript and canvas), collected i
 - [BallFlight](https://ebenthurston.com/golf/): golf setup and ball-flight physics sandbox
 - [FreeThrow](https://ebenthurston.com/freethrow/): basketball shot-mechanics and make-percentage sandbox, built by a former Division I basketball player
 - [Powder](https://ebenthurston.com/powder/): first-person backcountry snowboarding where the board follows the rider's gaze
+- [Eternal Powder](https://eternalpowder.com/): a calm first-person powder ride in the browser, snowboard or skis, in an open bowl or a glade of firs
 - [Intercept](https://ebenthurston.com/intercept/): missile-defense game about leading a ballistic track and timing the blast
 - [Intercept: Strategic](https://ebenthurston.com/intercept-global/): slow missile defense where scarce interceptors make triage the game
 
