@@ -69,10 +69,10 @@
 
   @media (max-height: 430px){
     .ocard h1{font-size:25px;margin-bottom:6px}
-    .ocard p{font-size:13.5px;margin-bottom:12px;line-height:1.45}
+    .ocard p{font-size:13.5px;margin-bottom:9px;line-height:1.42}
     .bigbtn{padding:12px 34px}
-    .how{margin-top:10px;font-size:12px}
-    .groups{margin-top:12px;gap:10px}
+    .how{margin-top:7px;font-size:12px}
+    .groups{margin-top:9px;gap:9px}
     .group h2{margin-bottom:6px}
     .chip{padding:6px 11px;min-height:33px;font-size:12px}
     .row{gap:6px}
@@ -149,6 +149,7 @@ let pitch = 'bowl';                        // bowl | trees — which hill (see P
 let weather = 'sun';                       // sun | fog | snow (see WEATHERS)
 let S = null, cam = null;
 let sound = true, music = true, started = false, hintT = 0;      // sound: the snow's own noises
+let legs = true;                           // whether your legs tire (see LEGS)
 /* Take over the whole screen while riding. On by default where the browser's
    own bars eat a real share of it — a phone or tablet — and off on a desk.
    An iPhone's browser does not offer this to a page at all; there the way to
@@ -191,6 +192,7 @@ try{
   // (there were three hills, by steepness: whoever had chosen the steepest was riding the trees)
   if(typeof p.pitch === 'string') pitch = p.pitch === 'steepest' || p.pitch === 'trees' ? 'trees' : 'bowl';
   if(p.sound === false) sound = false;
+  if(p.legs === false) legs = false;
   if(p.music === false) music = false;
   if(typeof p.full === 'boolean') full = p.full;
 }catch(e){}
@@ -200,7 +202,7 @@ const BANK_KEY = 'powder2.points';
 let bank = 0, bankSaved = 0;
 try{ bank = bankSaved = Math.max(0, parseInt(localStorage.getItem(BANK_KEY), 10) || 0); }catch(e){}
 function saveBank(){ if(bank === bankSaved) return; try{ localStorage.setItem(BANK_KEY, String(bank)); bankSaved = bank; }catch(e){} }
-function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, weather, sound, music, tune, full })); }catch(e){} }
+function savePrefs(){ try{ localStorage.setItem(PREFS_KEY, JSON.stringify({ ride, stance, deck, pitch, weather, sound, music, tune, legs, full })); }catch(e){} }
 
 function resize(){
   const iw = Math.max(innerWidth, 1), ih = Math.max(innerHeight, 1), a = iw / ih;
@@ -790,11 +792,12 @@ const mouse = { x: W/2, y: H*0.6 };
 /* Three ways to steer, and whichever you touched last is the one in use.
    thumb / keys: hold a side to turn that way.  mouse: look where you want to go. */
 const ctl = { src: matchMedia('(pointer: coarse)').matches ? 'thumb' : 'mouse',
-              touches: new Map(), kl: false, kr: false, u: 0 };
+              touches: new Map(), kl: false, kr: false, kd: false, u: 0 };
 function steerInput(){
   let l = ctl.kl, r = ctl.kr;
   for(const s of ctl.touches.values()){ if(s < 0) l = true; else r = true; }
-  return (r ? 1 : 0) - (l ? 1 : 0);          // both thumbs down: straight on
+  ctl.both = (l && r) || ctl.kd;             // both thumbs down (or ↓): straight on — and, held, you stop (see LEGS)
+  return (r ? 1 : 0) - (l ? 1 : 0);
 }
 
 /* What is in the air: in the sun a few ice crystals hanging and glinting;
@@ -852,7 +855,7 @@ function newRun(){
     air: false, airT: 0, airH: 0, vy: 0, sq: 0, sqv: 0, ext: 0, airs: 0, lastAir: 0, lastAirAt: -9, rigRel: 0.158, rigLat: 0,
     eye:{ x: W/2, y: H*0.6, vx: 0, vy: 0 },
     dist: 0, t: 0, rt: 0, bob: 0, drawDist: DRAW_D,
-    pts: 0, gainN: 0, gainAt: -9, popAt: -9, popStep: 0,
+    pts: 0, gainN: 0, gainAt: -9, popAt: -9, popStep: 0, burn: 0, brake: 0, bothT: 0,
     spray: [], flakes: [], hitKeys: new Set()
   };
   makeFlakes();
@@ -896,6 +899,7 @@ addEventListener('keydown', e => {
   const k = e.key;
   if(k === 'ArrowLeft' || k === 'a' || k === 'A'){ ctl.kl = true; ctl.src = 'keys'; e.preventDefault(); }
   else if(k === 'ArrowRight' || k === 'd' || k === 'D'){ ctl.kr = true; ctl.src = 'keys'; e.preventDefault(); }
+  else if(k === 'ArrowDown' || k === 's' || k === 'S'){ ctl.kd = true; ctl.src = 'keys'; e.preventDefault(); }
   else if(k === ' ' || k === 'Escape' || k === 'p' || k === 'P' || k === 'Enter'){
     if(e.repeat) return;
     e.preventDefault();
@@ -906,6 +910,7 @@ addEventListener('keyup', e => {
   const k = e.key;
   if(k === 'ArrowLeft' || k === 'a' || k === 'A') ctl.kl = false;
   else if(k === 'ArrowRight' || k === 'd' || k === 'D') ctl.kr = false;
+  else if(k === 'ArrowDown' || k === 's' || k === 'S') ctl.kd = false;
 });
 // Put the phone down, switch tabs, take a call: the field waits for you.
 document.addEventListener('visibilitychange', () => {
@@ -1587,6 +1592,20 @@ const GRAV   = 9.0;     // what decides whether the snow has fallen away from yo
    you up to 26 km/h whatever you do). A_LAT: the sideways pull a turn in
    powder will hold, m/s². W_CAP: the quickest the board comes round, rad/s. */
 const YAW_MAX = 1.2, A_LAT = 9.5, W_CAP = 1.15;
+/* Legs. Riding powder is a workout: the stance alone is a held squat, every
+   turn loads the thighs by how hard it is, speed means soaking up more
+   ground, and a landing is the heaviest thing of all. So the legs burn —
+   S.burn, 0 fresh … 1 cooked — and the only thing that brings them back is
+   to stop: hold both thumbs (or ↓) and you check to a standstill, and while
+   you stand there they recover; so do they behind the pause menu.
+   Nothing ever fails. Tired legs cannot hold as hard an edge and are slower
+   to answer, so the turns go soft and wide and you want to stop — which is
+   the point: you ride a pitch, pull up, get your breath, look about, go on.
+     work, each per second: [the stance, per g of turn, at full speed], and per m/s of landing
+     rest: how fast they come back, standing (per second)
+     soft: how much of the edge and how much quickness is lost when cooked */
+const LEGS = { work: [0.0017, 0.0058, 0.0009], land: 0.0045, rest: 0.040, soft: [0.34, 0.16] };      // about three and a half minutes of linked turns from fresh to cooked; half a minute standing to come all the way back
+const tired = () => { if(!legs) return 0; const u = clamp((S.burn - 0.55) / 0.45, 0, 1); return u*u*(3 - 2*u); };
 const AIR_G  = 6.2;     // what pulls you back once it has: two thirds of the real thing — a little float, but you FALL
 const POP    = 1.5;     // m/s of spring off the lip
 
@@ -1613,7 +1632,14 @@ function update(dt){
   E.x = clamp(E.x + E.vx*dt, -60, W+60);
   E.y = clamp(E.y + E.vy*dt, 20, H-10);
 
-  if(mode !== 'ride'){ updateFx(dt); return; }
+  if(mode !== 'ride'){
+    if(started && legs && S.burn > 0){                               // sat down behind the pause menu: they come back
+      S.burn = Math.max(0, S.burn - LEGS.rest * dt);
+      const el = document.getElementById('legsLine'), tx = legsLine();
+      if(el && el.textContent !== tx) el.textContent = tx;
+    }
+    updateFx(dt); return;
+  }
   S.rt += dt; hintT += dt;
   if(S.rt - (S.bankAt || 0) > 5){ S.bankAt = S.rt; saveBank(); }      // a closed tab keeps what it earned
 
@@ -1631,9 +1657,15 @@ function update(dt){
      board had really begun it, which is why only long held turns did
      anything. */
   const aX = Math.atan2(E.x - W/2, F);
-  const wMax = Math.min(W_CAP, A_LAT / Math.max(S.v, 4));
+  const tf = tired();
+  /* Both thumbs held (a third of a second, so changing sides is not it), or
+     ↓: you stop. S.brake eases in and out; S.bothT is how long they have
+     been down. */
+  S.bothT = ctl.both && !S.air ? S.bothT + dt : 0;
+  S.brake += ((S.bothT > 0.32 ? 1 : 0) - S.brake) * (1 - Math.exp(-dt / 0.25));
+  const wMax = Math.min(W_CAP, A_LAT * (1 - LEGS.soft[0] * tf) / Math.max(S.v, 4));
   const want = S.air ? 0 : clamp(aX * 3.4, -wMax, wMax);          // in the air the board has nothing to turn on
-  S.turn += (want - S.turn) * (1 - Math.exp(-dt/0.22));
+  S.turn += (want - S.turn) * (1 - Math.exp(-dt / (0.22 + LEGS.soft[1] * tf)));
   if(!S.air){
     S.yaw = clamp(S.yaw + S.turn*dt, -YAW_MAX, YAW_MAX);
     S.yaw -= S.yaw * (1 - Math.exp(-dt * 0.28));
@@ -1676,8 +1708,21 @@ function update(dt){
     const sy = Math.sin(S.yaw);
     const drag = 0.30 * Math.abs(S.turn) * S.v + 0.10 * sy*sy * S.v;
     let acc = pull - plough - drag;
-    if(S.v < 2.4) acc = Math.max(acc, (2.4 - S.v) * 1.2);          // never quite left standing — but you can bring it down to a walk
-    S.v = clamp(S.v + acc*dt, 1.6, VMAX * 1.25);
+    if(S.brake > 0.02){
+      /* The stop: the board thrown across and both edges into it. It takes
+         everything the hill gives and five metres a second more, each
+         second — from a cruise, about two seconds and twenty metres. */
+      acc -= S.brake * (Math.max(0, pull) + 5.2);
+      S.v = clamp(S.v + acc*dt, 0, VMAX * 1.25);
+    } else {
+      if(S.v < 2.4) acc = Math.max(acc, (2.4 - S.v) * 1.2);        // never quite left standing — but you can bring it down to a walk
+      S.v = clamp(S.v + acc*dt, Math.min(S.v, 1.6), VMAX * 1.25);
+    }
+    if(legs){
+      const still = S.v < 1.2;
+      if(still) S.burn = Math.max(0, S.burn - LEGS.rest * dt);
+      else S.burn = Math.min(1, S.burn + (LEGS.work[0] + LEGS.work[1] * Math.abs(S.turn) * S.v / 9.81 + LEGS.work[2] * clamp(S.v / 15, 0, 1.3)) * dt);
+    }
   }
 
   const px = S.x, pz = S.z;
@@ -1715,7 +1760,8 @@ function update(dt){
       S.y = yg; S.vy = follow; S.air = false;
       if(S.airT > 0.22){
         S.airs++;
-        S.sqv -= Math.min(3.6, 0.55 * imp);
+        S.sqv -= Math.min(3.6, 0.55 * imp) * (1 + 0.5 * tired());
+        if(legs) S.burn = Math.min(1, S.burn + LEGS.land * imp);
         /* Deep snow takes some of your speed when you come down into it —
            more the harder you land: nothing from a little pop, about a
            sixth from the biggest drops. (Every landing rode away at exactly
@@ -1779,6 +1825,11 @@ function update(dt){
     }
   }
 
+  // a stop throws snow, for as long as there is speed to throw it with
+  if(S.brake > 0.25 && !S.air && S.v > 1.5){
+    const n = Math.random() < clamp(S.v / 9, 0.15, 1) * S.brake ? 2 : 0;
+    if(n){ puff(-1, n); puff(1, n); }
+  }
   updateFx(dt);
 }
 function gain(n){
@@ -3814,7 +3865,8 @@ function rigSetup(){
      as well, and swing about a point under you rather than under the boot:
      so the boot grew, climbed the frame and slid sideways every time you
      left the ground, and sank back as you landed.) */
-  const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.22 * e;
+  // (and in a stop it is thrown across the other way — skis too, both together)
+  const e = S.ext, tw = (ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.22 * e) + (stance === 'goofy' && ride !== 'skis' ? 1 : -1) * 0.50 * (S.brake || 0);
   const sl = slip;
   const fl0 = 0.17 + 0.06 * clamp(S.v / 20, 0, 1);
   /* The board holds ONE attitude through a turn: it rolls onto its edge and
@@ -4420,11 +4472,27 @@ function drawHUD(){
   ctx.fillStyle = `rgba(${INK},.62)`;
   ctx.font = `400 ${12.5*u}px ${SANS}`;
   ctx.fillText(clock(S.rt), x, y + 21*u);
+  // the legs: a small bar that fills as they burn, warming as it goes; "resting" beside it while you stand
+  if(legs){
+    const by = y + 44*u, bx = x + 36*u, bw = 78*u, bh = 7*u, b = clamp(S.burn, 0, 1);
+    ctx.font = `400 ${12.5*u}px ${SANS}`; ctx.fillStyle = `rgba(${INK},.70)`;
+    ctx.fillText('legs', x, by - 4*u);
+    const sb = ctx.shadowBlur; ctx.shadowBlur = 0;
+    const rr = (xx, yy, ww, hh) => { const q = hh/2; ctx.beginPath(); ctx.moveTo(xx + q, yy); ctx.lineTo(xx + ww - q, yy); ctx.arc(xx + ww - q, yy + q, q, -Math.PI/2, Math.PI/2); ctx.lineTo(xx + q, yy + hh); ctx.arc(xx + q, yy + q, q, Math.PI/2, Math.PI*1.5); ctx.closePath(); };
+    ctx.fillStyle = `rgba(${INK},.22)`; rr(bx, by, bw, bh); ctx.fill();
+    const hot = clamp((b - 0.5) / 0.5, 0, 1), pulse = b > 0.9 ? 0.82 + 0.18*Math.sin(S.t*5) : 1;
+    const col = SUNK > 0.5 ? [lerp(255, 255, hot), lerp(255, 132, hot), lerp(255, 84, hot)] : [lerp(30, 214, hot), lerp(44, 78, hot), lerp(68, 52, hot)];
+    ctx.fillStyle = `rgba(${col[0]|0},${col[1]|0},${col[2]|0},${0.86 * pulse})`;
+    if(b > 0.02){ rr(bx, by, Math.max(bh, bw * b), bh); ctx.fill(); }
+    ctx.shadowBlur = sb;
+    if(S.v < 1.2 && S.burn > 0.02){ ctx.fillStyle = `rgba(${INK},.70)`; ctx.fillText('resting', bx + bw + 9*u, by - 4*u); }
+    ctx.font = `400 ${12.5*u}px ${SANS}`;
+  }
   // hang time: counts while you are up, lingers a moment once you are down
   const showAir = S.air ? clamp((S.airT - 0.25) / 0.2, 0, 1) : clamp(1 - (S.rt - S.lastAirAt - 1.2) / 0.8, 0, 1);
   if(showAir > 0 && (S.air || S.lastAir > 0.45)){
     ctx.fillStyle = `rgba(${INK},${.78 * showAir})`;
-    ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + 59*u);
+    ctx.fillText('air  ' + (S.air ? S.airT : S.lastAir).toFixed(1) + ' s', x, y + (legs ? 64 : 42)*u);
   }
   // points: a small puff and a number, that lifts a touch when it grows
   if(S.pts > 0){
@@ -4459,6 +4527,17 @@ function drawHUD(){
       ctx.shadowBlur = 0; ctx.fillStyle = g; ctx.fillRect(side < 0 ? 0 : W - r, H - r, r, r);
     }
   }
+  // how to rest, said when the legs first really burn, and not again for a while
+  if(legs && S.burn > 0.72 && S.brake < 0.2 && S.rt - (S.legHint ?? -99) > 75) S.legHint = S.rt;
+  if(legs && S.legHint !== undefined && S.rt - S.legHint < 6 && hintT >= 9){
+    const tt = S.rt - S.legHint, a = clamp(tt / 0.8, 0, 1) * clamp((6 - tt) / 1.4, 0, 1);
+    ctx.textAlign = 'center'; ctx.shadowBlur = 8*u;
+    ctx.fillStyle = SUNK > 0.5 ? `rgba(255,255,255,${.92*a})` : `rgba(30,44,68,${.9*a})`;
+    ctx.font = `400 ${16*u}px ${SANS}`;
+    ctx.fillText(ctl.src === 'thumb' ? 'Legs are burning. Hold both thumbs to stop and rest.'
+               : 'Legs are burning. Hold ↓ to stop and rest.', W/2, H*0.30);
+    ctx.textAlign = 'left';
+  }
   // how to steer, said once
   if(hintT < 9){
     const a = clamp(hintT / 0.9, 0, 1) * clamp((9 - hintT) / 1.6, 0, 1);
@@ -4475,14 +4554,18 @@ function drawHUD(){
 /* ══ overlays ═════════════════════════════════════════════════════════════ */
 const ov = document.getElementById('ov'), ovCard = document.getElementById('ovCard');
 const pauseBtn = document.getElementById('pauseBtn');
+function legsLine(){
+  const pc = Math.round(S.burn * 100);
+  return pc <= 2 ? 'Legs are fresh again.' : `Legs ${pc}% burned, and coming back while you rest.`;
+}
 function cardHTML(){
   const touch = ctl.src === 'thumb';
   const how = touch
-    ? 'Rest a thumb on each side of the screen.<br>Hold left to turn left, right to turn right. Let go and you glide.'
+    ? 'Rest a thumb on each side of the screen.<br>Hold left to turn left, right to turn right. Let go and you glide.<br>Hold both to stop.'
       + (innerHeight > innerWidth ? '<br>Turn your phone sideways for the widest view.' : '')
-    : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Space to pause.';
+    : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Hold ↓ to stop. Space to pause.';
   const body = started
-    ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you${S.pts ? `, and ${S.pts.toLocaleString()} point${S.pts === 1 ? '' : 's'}` : ''}. It is still there when you are ready.</p>
+    ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you${S.pts ? `, and ${S.pts.toLocaleString()} point${S.pts === 1 ? '' : 's'}` : ''}. It is still there when you are ready.${legs && S.burn > 0.03 ? `<br><span id="legsLine">${legsLine()}</span>` : ''}</p>
        <button class="bigbtn" id="goBtn">Keep riding</button>`
     : `<p>${wxOf().line}<br>Turn when you feel like it.</p>
        <button class="bigbtn" id="goBtn">Drop in</button>`;
@@ -4517,6 +4600,7 @@ function cardHTML(){
           <button class="chip" id="musBtn">Music ${music ? 'on' : 'off'}</button>
           ${music ? `<button class="chip" id="tuneBtn" aria-label="Music tuning: ${tune} hertz. Tap to change.">${tune} Hz</button>` : ''}
           <button class="chip" id="sndBtn">Snow sounds ${sound ? 'on' : 'off'}</button>
+          <button class="chip" id="legBtn">Leg burn ${legs ? 'on' : 'off'}</button>
           ${FS_OK ? `<button class="chip" id="fullBtn">Full screen ${full ? 'on' : 'off'}</button>` : ''}
           ${install ? '<button class="chip" id="instBtn">Add to home screen</button>' : ''}
           ${started ? '<button class="chip" id="newBtn">New field</button>' : ''}
@@ -4539,6 +4623,7 @@ function showCard(){
   const tb = document.getElementById('tuneBtn');
   if(tb) tb.addEventListener('click', () => { setTune(TUNES[(TUNES.indexOf(tune) + 1) % TUNES.length]); showCard(); });
   document.getElementById('sndBtn').addEventListener('click', () => { sound = !sound; savePrefs(); showCard(); });
+  document.getElementById('legBtn').addEventListener('click', () => { legs = !legs; if(!legs && S) S.burn = 0; savePrefs(); showCard(); });
   document.getElementById('deckBtn').addEventListener('click', () => {
     deck = DECKS[(DECKS.indexOf(deckOf()) + 1) % DECKS.length].id; savePrefs(); showCard();
   });
@@ -4588,7 +4673,7 @@ function frame(now){
      of your real speed through it — along the snow, or along your arc in the
      air — and nothing else. (It was the speed over the map, which on the
      steepest hill is 15% short, with a quarter added in the air by hand.) */
-  if(mode === 'ride') bedSet(clamp((S.spd || S.v) / 14, 0, 1.7), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8, 0, 1.3));
+  if(mode === 'ride') bedSet(clamp((S.spd || S.v) / 14, 0, 1.7), (1 - S.ext) * clamp(Math.abs(S.turn) * S.v / 8 + (S.brake || 0) * S.v / 7, 0, 1.3));
   musicTick();
   render();
   requestAnimationFrame(frame);
