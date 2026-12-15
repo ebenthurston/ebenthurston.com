@@ -581,12 +581,20 @@ function featAt(ci, cj){
          a  — how far the shelf stands above the slope at its edge
          c  — the height of the cliff (so the cliff's foot is a - c above it)
        Jumps are unchanged: a drift that builds to a lip and nothing after. */
-    const hw = drop ? 19 + 2*rnd(ci, cj, 33) : 6 + 3*rnd(ci, cj, 33);
-    const e  = drop ? 13 : 3;                         // shoulder width: a mound this tall needs long, easy sides
-    const a  = drop ? (8.4 + 1.2*rnd(ci, cj, 34)) * SHELF : 0.9 + 0.7*rnd(ci, cj, 34);
-    const c  = drop ? Math.min(5.5 + 1.5*rnd(ci, cj, 38), a - 0.4) : 0;     // never taller than the shelf: the foot stays above the hill
+    const hw = drop ? 20 + 2*rnd(ci, cj, 33) : 6 + 3*rnd(ci, cj, 33);
+    const e  = drop ? 14 : 3;                         // shoulder width: a mound this tall needs long, easy sides
+    /* …and what you come down ON is steep. The cliff's foot used to stand
+       barely above the hill, so past the face there was only the hill at its
+       usual pitch — which, since the view lies along the hill, looks and
+       rides like a flat. Now the foot stands four to six metres proud and
+       runs down to the hill over thirty-four metres: an apron eight to ten
+       degrees steeper than anything round it, steepest in the middle, which
+       is where you land. */
+    const c  = drop ? 5.5 + 1.5*rnd(ci, cj, 38) : 0;                          // the cliff
+    const a  = drop ? c + 4.4 + 1.4*rnd(ci, cj, 34) : 0.9 + 0.7*rnd(ci, cj, 34);   // the shelf's edge above the hill: the cliff, and the apron under it
     const d  = drop ? c - a : 0;                      // where the face ends, below grade: negative, i.e. still above it
-    const Lr = drop ? 56 : 10, Ls = drop ? 18 : 0, La = drop ? 50 : 0;   // La: how far past the lip is kept clear to land in
+    // (the shelf is as long as the rows leave room for: the longer it is, the less it has to flatten to gain its height)
+    const Lr = drop ? clamp(FZ - 48, 56, 68) : 10, Ls = drop ? 34 : 0, La = drop ? 50 : 0;   // La: how far past the lip is kept clear to land in
     const zLo = Lr + (drop ? 6 : 13), zHi = FZ - F_FACE - (drop ? La + 9 : 45);
     /* The edge wanders: it runs at a slant across the fall line and bows in and
        out along its length, as a ledge or a wind lip does. Never a ruled line. */
@@ -634,7 +642,7 @@ function featP(f, u){                               // along: build, face, and (
   if(u <= F_FACE){ const c = u/F_FACE; return f.a - (f.a + f.d) * c*c*(3 - 2*c); }
   const v = u - F_FACE;
   if(!f.drop || v >= f.Ls) return 0;
-  const t = 1 - v/f.Ls; return -f.d * t*t;                                            // sheerest at the cliff's foot, gone by the end
+  const t = v/f.Ls; return -f.d * (1 - t*t*(3 - 2*t));                                // the apron: steepest halfway down, easing into the hill
 }
 function featPd(f, u){
   if(u <= -f.Lr) return 0;
@@ -645,7 +653,7 @@ function featPd(f, u){
   if(u <= F_FACE){ const c = u/F_FACE; return -(f.a + f.d) * 6*c*(1-c) / F_FACE; }
   const v = u - F_FACE;
   if(!f.drop || v >= f.Ls) return 0;
-  return 2 * f.d * (1 - v/f.Ls) / f.Ls;
+  const t = v/f.Ls; return f.d * 6*t*(1 - t) / f.Ls;
 }
 // Is this spot on something's run-in or landing? Trees and loose rocks keep off those.
 function featKeepsClear(f, x, z){
@@ -1727,10 +1735,10 @@ function update(dt){
          everything the hill gives and five metres a second more, each
          second — from a cruise, about two seconds and twenty metres. */
       acc -= S.brake * (Math.max(0, pull) + 5.2);
-      S.v = clamp(S.v + acc*dt, 0, VMAX * 1.25);
+      S.v = clamp(S.v + acc*dt, 0, VMAX * 1.9);
     } else {
       if(S.v < 2.4) acc = Math.max(acc, (2.4 - S.v) * 1.2);        // never quite left standing — but you can bring it down to a walk
-      S.v = clamp(S.v + acc*dt, Math.min(S.v, 1.6), VMAX * 1.25);
+      S.v = clamp(S.v + acc*dt, Math.min(S.v, 1.6), VMAX * 1.9);       // (room above the hill's own top speed: a landing can put you there, and the snow brings you back)
     }
     if(legs){
       const still = S.v < 1.2;
@@ -1776,11 +1784,23 @@ function update(dt){
         S.airs++;
         S.sqv -= Math.min(3.6, 0.55 * imp) * (1 + 0.5 * tired());
         if(legs) S.burn = Math.min(1, S.burn + LEGS.land * imp);
-        /* Deep snow takes some of your speed when you come down into it —
-           more the harder you land: nothing from a little pop, about a
-           sixth from the biggest drops. (Every landing rode away at exactly
-           the speed it arrived.) */
-        S.v *= 1 - clamp((imp - 2.5) * 0.022, 0, 0.17);
+        /* You land with the fall in you. Coming down you are going a good
+           deal faster than you left — all of it downward — and a steep
+           landing turns that into speed along the snow: what counts is how
+           much of your velocity lies along the slope you meet. On the apron
+           under a cliff that is nearly all of it, and you ride out faster
+           than you went in, on ground steeper than the hill, with the board
+           slow to come round at that speed. The powder then takes it back
+           off over the next few seconds — or you do, by turning.
+           (Landings first rode away at exactly the speed they arrived; then,
+           for a day, a sixth slower. Neither is what a cliff does.) */
+        const gr = -follow / Math.max(S.v, 0.5), ct = 1 / Math.sqrt(1 + gr*gr);      // the slope you meet, as a gradient, and its cosine
+        /* (The air here pulls at two-thirds of the real thing, to give the
+           flight some hang; the speed you land with is reckoned at the real
+           figure for the height you fell — a quarter more.) */
+        const along = S.v * ct + Math.max(0, -S.vy) * 1.26 * gr * ct;                 // your velocity, along that slope
+        S.v = clamp(Math.max(S.v, along * ct * 0.97), 1.6, VMAX * 1.9);               // …brought back onto the map; a little lost in the snow
+        S.vy = -S.v * gr;
         S.lastAir = S.airT; S.lastAirAt = S.rt;
         const n = Math.round(clamp(10 + imp*4.5, 12, 40));
         puff(-1, n); puff(1, n);
@@ -3739,40 +3759,57 @@ function drawFlakes(){
   const TAU = 1/32, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0;
   const B = FLK || (FLK = Array.from({ length: FK_W.length }, () => [])), sum = new Float32Array(FK_W.length);
   for(const L of B) L.length = 0;
-  /* The ones that come straight at your face. A flake on your line hardly
-     moves across the frame at all — it just grows — and all of that growing
-     happens at the very end: twice the size at half the distance, so from a
-     metre out it swells from a coin to the width of your hand and is gone,
-     in about four frames at a cruise. That last rush is the whole feeling of
-     snow flying into your face, and it was missing: flakes stopped growing
-     at one size and were dropped 80 cm out. Now they are followed right in,
-     to a hand's breadth from your eyes, at their true size — and, as
-     anything that close is out of focus, they are soft and go thin as they
-     swell, so what crosses you is a pale blur, not a white plate.
-     FACE collects them; everything smaller goes into the strokes as before. */
-  const FACE = [], cp = cam.cp, sp = cam.sp;
+  /* The ones that come straight at your face. They do not hit it. Air
+     cannot go through your head, so it goes round, and a snowflake weighs
+     nothing: it goes with the air. A flake dead on your line slows, slides
+     off to one side and is whipped past your ear — the snow parts in front
+     of you and streams by all round, which is the real thing you see riding
+     fast in a storm. (For a while each was followed straight in at its true
+     size, swelling to a blur a hand wide and vanishing into your eye. It
+     was vivid, and it is what a windscreen does, not a face.)
+     The flow round a ball: a flake that would have passed at distance b
+     from the middle of your head passes instead at about √(b² + a²) as it
+     comes level, a being the ball (head, goggles and the air that clings to
+     them) — so nothing comes nearer than a, and the push comes on over the
+     last metre. Slower, the flow is weaker and they drift closer. Each is
+     drawn from where the flow had it a moment ago to where it has it now,
+     so the dash bends outward and lengthens as it goes by. */
+  const cp = cam.cp, sp = cam.sp;
   const at = c => {                                      // through the lens, with no limit on how near (screenOf stops growing things at 45 cm)
     const z = -c.cy*sp + c.cz*cp; if(z < 0.07) return null;
     const k = F / z; return { sx: W/2 + c.cx*k, sy: H/2 - (c.cy*cp + c.cz*sp)*k, k };
   };
+  const spd = Math.hypot(vy, vz), uy = spd > 0.5 ? vy / spd : 0, uz = spd > 0.5 ? vz / spd : 1;     // which way you are going, in the view's own frame
+  const HEAD = 0.36 * clamp(spd / 7, 0, 1), HEAD2 = HEAD * HEAD;
+  const round = (x, y, z, ph) => {                       // a point in the still air → where the flow round your head puts it
+    if(HEAD < 0.02) return { cx: x, cy: y, cz: z };
+    const al = y*uy + z*uz, px = x, py = y - al*uy, pz = z - al*uz, b = Math.hypot(px, py, pz);
+    if(b > 1.6 || Math.abs(al) > 3) return { cx: x, cy: y, cz: z };
+    const h = Math.pow(HEAD2 / (HEAD2 + al*al), 1.5), r2 = Math.sqrt(b*b + HEAD2 * h);
+    let dx, dy, dz;
+    if(b > 0.015){ dx = px/b; dy = py/b; dz = pz/b; }
+    else { const c0 = Math.cos(ph), s0 = Math.sin(ph); dx = c0; dy = s0*uz; dz = -s0*uy; }   // dead on your line: it has to go one way or the other
+    return { cx: dx*r2, cy: al*uy + dy*r2, cz: al*uz + dz*r2 };
+  };
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
-    const s = at(c); if(!s) continue;
+    const s = at(round(c.cx, c.cy, c.cz, f.ph)); if(!s) continue;
     /* Its width on screen; eased in at the far end of its layer's reach. And
        the ones in the background are drawn finer than their true size: true
        to scale, a flake eight metres off was still three or four pixels
        across, and a sky full of those is a sky full of blobs. Past three
        metres they shrink, to a little over half by nine: fine specks behind,
-       the real size kept for the ones coming at you. */
-    const d = f.r * 0.042 * s.k * c.ease * (c.cz < 3 ? 1 : c.cz > 9 ? 0.52 : 1 - 0.48 * (c.cz - 3) / 6);
+       the real size kept for the ones coming at you — up to a point: by
+       the time one is near enough to be bigger than this it is a streak
+       going past, not a disc. */
+    const d = Math.min(10.5, f.r * 0.042 * s.k * c.ease * (c.cz < 3 ? 1 : c.cz > 9 ? 0.52 : 1 - 0.48 * (c.cz - 3) / 6));
     if(d < 0.5) continue;
-    const m = 40 + d;
+    const m = 60 + d;
     if(s.sx < -m || s.sx > W+m || s.sy < -m || s.sy > H+m) continue;
     // where it stood against you a moment ago: back along its own drift, further off by your speed, and lower by your own drop less its fall
-    const q = at({ cx: c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, cy: c.cy + (vy + f.vf) * TAU,
-                   cz: c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU }) || s;
-    if(d > 20){ FACE.push(q.sx, q.sy, s.sx, s.sy, d); continue; }
-    const b = d < 0.85 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : d < 14 ? 6 : 7;
+    const q = at(round(c.cx - (f.vx*cam.cy - f.vz*cam.sy) * TAU, c.cy + (vy + f.vf) * TAU,
+                       c.cz + (vz - (f.vx*cam.sy + f.vz*cam.cy)) * TAU, f.ph)) || s;
+    const b = d < 0.85 ? 0 : d < 1.5 ? 1 : d < 2.4 ? 2 : d < 3.8 ? 3 : d < 6 ? 4 : d < 9.5 ? 5 : 6;
     B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
   /* White — which a flake is. It only shows because the storm's own light is
@@ -3788,17 +3825,6 @@ function drawFlakes(){
     ctx.stroke();
   }
   ctx.lineCap = 'butt';
-  if(FACE.length){                                       // the blurs in your face: a soft blob, smeared a little along its path
-    const sp2 = softSprite();
-    for(let i=0;i<FACE.length;i+=5){
-      const d = Math.min(FACE[i+4], H * 0.9), dd = d * 1.9;            // (the blob's soft rim is most of its picture: drawn at about twice its solid width)
-      const a = clamp(0.66 * Math.pow(20 / d, 0.5), 0.10, 0.66);
-      const dx = FACE[i+2] - FACE[i], dy = FACE[i+3] - FACE[i+1], n = Math.hypot(dx, dy) > d * 0.5 ? 3 : 1;
-      ctx.globalAlpha = a / (n === 3 ? 1.9 : 1);
-      for(let q=0;q<n;q++){ const u = n === 1 ? 1 : 0.35 + 0.325*q; ctx.drawImage(sp2, FACE[i] + dx*u - dd/2, FACE[i+1] + dy*u - dd/2, dd, dd); }
-    }
-    ctx.globalAlpha = 1;
-  }
 }
 const FK_W = [0.7, 1.15, 1.9, 3.0, 4.8, 7.5, 11.5, 17], FK_A = [.42, .62, .80, .86, .84, .76, .64, .50];      // the sizes flakes are drawn at, and how solid
 let FLK = null;
@@ -3894,7 +3920,7 @@ const RIG_EYE  = 1.20;                    // eye above the deck with the knees b
 const RIG_EDGE = 45.0 * Math.PI / 180;    // how far off-axis the bottom of the frame looks, for the rider:
                                           // set so the frame cuts through the boot — nose and toe straps in shot, the leg all but out
 const RIG_FOOT = 0.38;                    // the front foot, this far ahead of your eye — the stance of someone sat back in powder
-const RIG_G0   = Math.tan(20 * Math.PI / 180);   // the hill the rider is drawn standing on — fixed: the board sits the same on any pitch
+let RIG_G0     = Math.tan(20 * Math.PI / 180);   // the hill the rider is drawn standing on — fixed: the board sits the same on any pitch
 const RIG_REL  = 0.158;                   // how far the gaze usually dips into the snow (rad) — the measured median
 let rig = null;
 function rigSetup(){
