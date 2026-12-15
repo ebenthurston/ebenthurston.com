@@ -1626,7 +1626,8 @@ const YAW_MAX = 1.2, A_LAT = 9.5, W_CAP = 1.15;
      work, each per second: [the stance, per g of turn, at full speed], and per m/s of landing
      rest: how fast they come back, standing (per second)
      soft: how much of the edge and how much quickness is lost when cooked */
-const LEGS = { work: [0.0050, 0.0170, 0.0026], land: 0.011, rest: 0.060, soft: [0.34, 0.16] };      // about seventy seconds of linked turns from fresh to cooked (it was three and a half minutes, which never came to matter); a cliff is a tenth of your legs; a quarter of a minute standing brings them all the way back
+const LEGS = { work: [0.0090, 0.0300, 0.0046], land: 0.016, rest: 0.135, soft: [0.34, 0.16] };      // (now: about forty seconds of linked turns to cooked, and seven or eight standing to come all the way back — ride a pitch, pull up, breathe, go)
+//   before that: about seventy seconds of linked turns from fresh to cooked (it was three and a half minutes, which never came to matter); a cliff is a tenth of your legs; a quarter of a minute standing brings them all the way back
 const tired = () => { if(!legs) return 0; const u = clamp((S.burn - 0.55) / 0.45, 0, 1); return u*u*(3 - 2*u); };
 const AIR_G  = 6.2;     // what pulls you back once it has: two thirds of the real thing — a little float, but you FALL
 const POP    = 1.5;     // m/s of spring off the lip
@@ -1684,7 +1685,18 @@ function update(dt){
      ↓: you stop. S.brake eases in and out; S.bothT is how long they have
      been down. */
   S.bothT = ctl.both && !S.air ? S.bothT + dt : 0;
-  S.brake += ((S.bothT > 0.32 ? 1 : 0) - S.brake) * (1 - Math.exp(-dt / 0.25));
+  /* The other way to stop, and the natural one: finish the turn. Hold a turn
+     until the board is right across the hill and keep holding, and you check
+     to a standstill and stay there — standing across the slope, the way you
+     pull up beside a tree to get your legs back. Ease off and the nose drops
+     and the hill takes you. (Held, a turn used to settle at a slow traverse
+     and never quite stop.) */
+  // (a long, deep linked turn gets here too, for a moment, and checks your speed as it does — Eben rode it this way and it is right)
+  const across = !S.air && Math.abs(S.yaw) > YAW_MAX - 0.14 && aX * S.yaw > 0 && Math.abs(aX) > 0.17;
+  S.checkT = across ? (S.checkT || 0) + dt : 0;
+  const stopping = S.bothT > 0.32 || S.checkT > 0.25;
+  if(stopping && S.brake < 0.05) S.brakeDir = S.checkT > 0.25 ? Math.sign(S.yaw) : (stance === 'goofy' && ride !== 'skis' ? 1 : -1);
+  S.brake += ((stopping ? 1 : 0) - S.brake) * (1 - Math.exp(-dt / 0.25));
   const wMax = Math.min(W_CAP, A_LAT * (1 - LEGS.soft[0] * tf) / Math.max(S.v, 4));
   const want = S.air ? 0 : clamp(aX * 3.4, -wMax, wMax);          // in the air the board has nothing to turn on
   S.turn += (want - S.turn) * (1 - Math.exp(-dt / (0.22 + LEGS.soft[1] * tf)));
@@ -3951,7 +3963,7 @@ function rigSetup(){
      so the boot grew, climbed the frame and slid sideways every time you
      left the ground, and sank back as you landed.) */
   // (and in a stop it is thrown across the other way — skis too, both together)
-  const e = S.ext, tw = (ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.22 * e) + (stance === 'goofy' && ride !== 'skis' ? 1 : -1) * 0.50 * (S.brake || 0);
+  const e = S.ext, tw = (ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.22 * e) + (S.brakeDir || -1) * (S.checkT > 0 ? 0.26 : 0.50) * (S.brake || 0);
   const sl = slip;
   const fl0 = 0.17 + 0.06 * clamp(S.v / 20, 0, 1);
   /* The board holds ONE attitude through a turn: it rolls onto its edge and
@@ -4613,14 +4625,15 @@ function drawHUD(){
     }
   }
   // how to rest, said when the legs first really burn, and not again for a while
-  if(legs && S.burn > 0.72 && S.brake < 0.2 && S.rt - (S.legHint ?? -99) > 75) S.legHint = S.rt;
+  if(legs && S.burn > 0.72 && S.brake < 0.2 && S.rt - (S.legHint ?? -99) > 90 && (S.legHints || 0) < 3){ S.legHint = S.rt; S.legHints = (S.legHints || 0) + 1; }
   if(legs && S.legHint !== undefined && S.rt - S.legHint < 6 && hintT >= 9){
     const tt = S.rt - S.legHint, a = clamp(tt / 0.8, 0, 1) * clamp((6 - tt) / 1.4, 0, 1);
     ctx.textAlign = 'center'; ctx.shadowBlur = 8*u;
     ctx.fillStyle = SUNK > 0.5 ? `rgba(255,255,255,${.92*a})` : `rgba(30,44,68,${.9*a})`;
     ctx.font = `400 ${16*u}px ${SANS}`;
-    ctx.fillText(ctl.src === 'thumb' ? 'Legs are burning. Hold both thumbs to stop and rest.'
-               : 'Legs are burning. Hold ↓ to stop and rest.', W/2, H*0.30);
+    ctx.fillText(ctl.src === 'thumb' ? 'Legs are burning. Hold a turn right across the hill to stop and rest.'
+               : ctl.src === 'keys' ? 'Legs are burning. Hold a turn right across the hill (or ↓) to stop and rest.'
+               : 'Legs are burning. Turn right across the hill and hold it to stop and rest.', W/2, H*0.30);
     ctx.textAlign = 'left';
   }
   // how to steer, said once
@@ -4646,9 +4659,9 @@ function legsLine(){
 function cardHTML(){
   const touch = ctl.src === 'thumb';
   const how = touch
-    ? 'Rest a thumb on each side of the screen.<br>Hold left to turn left, right to turn right. Let go and you glide.<br>Hold both to stop.'
+    ? 'Rest a thumb on each side of the screen.<br>Hold left to turn left, right to turn right. Let go and you glide.<br>Hold a turn all the way across the hill, or both thumbs, to stop and rest your legs.'
       + (innerHeight > innerWidth ? '<br>Turn your phone sideways for the widest view.' : '')
-    : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Hold ↓ to stop. Space to pause.';
+    : 'Move the mouse to look where you want to go,<br>or hold the ← → keys. Hold a turn right across the hill (or ↓) to stop and rest. Space to pause.';
   const body = started
     ? `<p>${(S.dist/1000).toFixed(2)} km of fresh snow behind you${S.pts ? `, and ${S.pts.toLocaleString()} point${S.pts === 1 ? '' : 's'}` : ''}. It is still there when you are ready.${legs && S.burn > 0.03 ? `<br><span id="legsLine">${legsLine()}</span>` : ''}</p>
        <button class="bigbtn" id="goBtn">Keep riding</button>`
