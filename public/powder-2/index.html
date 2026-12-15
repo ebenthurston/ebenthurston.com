@@ -146,7 +146,7 @@ let ride = 'board';                        // board | skis — what is strapped 
 let stance = 'regular';                    // regular (left foot forward) | goofy — which foot you see
 let deck = 'midnight';                     // which graphic is on the board (see DECKS)
 let pitch = 'bowl';                        // bowl | trees — which hill (see PITCHES)
-let weather = 'sun';                       // sun | cloud | snow (see WEATHERS)
+let weather = 'sun';                       // sun | fog | snow (see WEATHERS)
 let S = null, cam = null;
 let sound = true, music = true, started = false, hintT = 0;      // sound: the snow's own noises
 /* Take over the whole screen while riding. On by default where the browser's
@@ -186,7 +186,8 @@ try{
   if(p.ride === 'skis') ride = 'skis';
   if(p.stance === 'goofy') stance = 'goofy';
   if(typeof p.deck === 'string') deck = p.deck;
-  if(p.weather === 'cloud' || p.weather === 'snow') weather = p.weather;
+  if(p.weather === 'snow') weather = 'snow';
+  else if(p.weather === 'fog' || p.weather === 'cloud') weather = 'fog';       // (fog was a plain overcast called Cloudy)
   // (there were three hills, by steepness: whoever had chosen the steepest was riding the trees)
   if(typeof p.pitch === 'string') pitch = p.pitch === 'steepest' || p.pitch === 'trees' ? 'trees' : 'bowl';
   if(p.sound === false) sound = false;
@@ -1822,9 +1823,12 @@ const FOG = HAZE;
 /* The weather. Three skies over the same hill:
      sun   — the low sun everything was built under: cast shadows, a lit side
              to every tree, glitter in the snow, the far ranges sharp
-     cloud — overcast. The light comes from the whole sky at once, so nothing
-             casts a shadow and nothing has a lit side; the snow goes a flat
-             grey-white, the sky is a grey lid, and the far ranges soften
+     fog   — you are in the cloud. No sun, so no shadows and no lit sides;
+             no sky and no far ranges at all; the snow underfoot runs out
+             into white forty or fifty metres off, and everything on it —
+             trees, rocks, the lip of a drop — comes out of that white by
+             degrees as you ride up to it. (It was a plain overcast, called
+             Cloudy: the same hill in flat light.)
      snow  — it is snowing. Overcast, and the air is full of it: the far
              ranges are gone, the trees fade out within a hundred metres, and
              the snow and the sky meet in white
@@ -1832,15 +1836,16 @@ const FOG = HAZE;
    shade  — what is left of the cast shadows: a soft dark under things
    fogD/fogP/fogMax — how fast things fade into the air with distance
    hazeD  — the same, for the snow underfoot
-   hide   — how much of the far ranges the air swallows
+   hide   — how much of the far ranges the air swallows (hideTop: and of the sky overhead)
+   veil   — a band of the air's own white along the snow's far edge (1), and a grain of far snow in it (2)
    flakes — how many are in the air around you, and how fast they fall */
 const WEATHERS = {
   sun:   { name: 'Sunny',   sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
-  cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
-           sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
+  fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1,
+           sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field somewhere in the fog, and nowhere to be.' },
   snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,228,235], lit: [211,216,224], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], flakes: [4800, 0.45, 0.35], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+           sky: ['#8a93a0','#a0a8b3','#b8bec7','#c9ced5','#d2d7dd'], hideTop: 0.35, veil: 2, flakes: [4800, 0.45, 0.35], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -2119,7 +2124,7 @@ function render(){
   drawDrift();
   drawSparkle();
   let li = 0, pi = 0;
-  if(weather === 'snow') drawSnowVeil(0);          // the white in the air down the hill: behind everything that stands on it
+  if(wxOf().veil) drawSnowVeil(0);                 // the white in the air down the hill: behind everything that stands on it
   for(const t of visible){
     while(li < lips.length && lips[li].cz >= t.p.cz) drawLip(lips[li++]);
     while(pi < puffsVis.length && puffsVis[pi].cz >= t.p.cz) drawPuff(puffsVis[pi++]);
@@ -2138,7 +2143,7 @@ function render(){
   }
   while(li < lips.length) drawLip(lips[li++]);
   while(pi < puffsVis.length) drawPuff(puffsVis[pi++]);
-  if(weather === 'snow') drawSnowVeil(1);          // …and the fine grain of far snow, in front of it all
+  if(wxOf().veil === 2) drawSnowVeil(1);           // …and the fine grain of far snow, in front of it all
   drawFlakes();
 
   ctx.restore();
@@ -2220,6 +2225,7 @@ function cloudSprites(){
   return cloudSp;
 }
 function drawOvercast(){
+  if(weather === 'fog') return;                      // inside the cloud there are no clouds to see
   const C = cloudSprites(), k = weather === 'snow' ? 0.35 : 1;
   for(let n=0;n<22;n++){
     const d = (-2.9 + n*0.27 + 0.2*dh(n, 2.5)) - cam.yaw;
@@ -2865,7 +2871,7 @@ function drawRidges(){
   if(hide > 0){
     const hg = ctx.createLinearGradient(0, cam.skyMed - 340, 0, cam.skyMed + 10);
     // (snowing, the white is down the hill and the sky overhead stays a darker grey — which is also what the flakes show against)
-    hg.addColorStop(0, `rgba(${HAZE.join(',')},${hide * (weather === 'snow' ? 0.35 : 0.85)})`); hg.addColorStop(1, `rgba(${HAZE.join(',')},${hide})`);
+    hg.addColorStop(0, `rgba(${HAZE.join(',')},${hide * (wxOf().hideTop ?? 0.85)})`); hg.addColorStop(1, `rgba(${HAZE.join(',')},${hide})`);
     // right down the frame, not just to the middle of the skyline: a bowl's notch lies well below that, and the snow covers the rest
     ctx.fillStyle = hg; ctx.fillRect(-340, -340, W + 680, H + 680);
   }
