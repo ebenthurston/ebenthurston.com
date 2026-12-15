@@ -3639,15 +3639,27 @@ function rigSetup(){
      to feel the ground come and go and still leave the board where you left it. */
   if(!S.air){                                                   // airborne, the board keeps the attitude it left with
     const gx = surfDx(S.x, S.z), gz = surfDz(S.x, S.z);
-    S.rigRel = cam.pitch - 0.07*S.ext + Math.atan(cam.sy*gx + cam.cy*gz);
-    S.rigLat = 0.5 * (cam.cy*gx - cam.sy*gz);                   // the fall of the snow across your toes
+    /* …and it comes round to the snow's angle gradually. Followed at once,
+       the board jumped a few percent of the frame in the three frames after
+       every landing — from the attitude it flew at to the pitch of whatever
+       it came down on. */
+    const wantRel = cam.pitch + Math.atan(cam.sy*gx + cam.cy*gz), wantLat = 0.5 * (cam.cy*gx - cam.sy*gz);   // (lat: the fall of the snow across your toes)
+    const k = S.rigT === S.t ? 0 : 0.06; S.rigT = S.t;         // once a frame, however often this is asked
+    S.rigRel += (wantRel - S.rigRel) * k;
+    S.rigLat += (wantLat - (S.rigLat || 0)) * k;
   }
   const pr = RIG_REL + 0.2*(S.rigRel - RIG_REL) + Math.atan(RIG_G0);
-  /* In the air the knees come up: the board rises toward you, tips nose-high
-     and swings a little across — the plainest sign there is that it has left
-     the snow. Its shade stays down on the snow and falls away (see `h`). */
-  const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.20 * e;
-  const sl = slip + tw;
+  /* In the air the board moves, and the foot does not. It tips nose-high and
+     swings a little across — both ABOUT the front foot, which stays exactly
+     where it was in the frame, the same size, the boot sitting on the deck
+     as it always does. Its shade stays down on the snow and falls away (see
+     `h`). (The whole thing used to rise fifteen centimetres toward your eye
+     as well, and swing about a point under you rather than under the boot:
+     so the boot grew, climbed the frame and slid sideways every time you
+     left the ground, and sank back as you landed.) */
+  const e = S.ext, tw = ride === 'skis' ? 0 : (stance === 'goofy' ? -1 : 1) * 0.22 * e;
+  const sl = slip;
+  const fl0 = 0.17 + 0.06 * clamp(S.v / 20, 0, 1);
   /* The board holds ONE attitude through a turn: it rolls onto its edge and
      that is all. (For a while the nose came down as a turn began and rose as
      it deepened, which is what a real board does, a little — and drawn, it
@@ -3655,13 +3667,16 @@ function rigSetup(){
   const bank = clamp(S.turn*0.40, -.30, .30);
   rig = { kf, cy: H - kf*RIG_EDGE, cs: Math.cos(sl), sn: Math.sin(sl),
           bank,                                                 // and the board rolls onto its edge
-          tip: 0.20 * e, flat: false, bc: 0, tuck: 0.15 * e,
+          tc: Math.cos(tw), ts: Math.sin(tw),                   // the swing in the air, about the front foot (see deckFR)
+          tip: 0.22 * e, flat: false, bc: 0, tuck: 0.15 * e,
           /* Deep snow, not hardpack: you ride it sat back, the tail sunk and
-             the nose planing up out of it — more the faster you go. */
-          float: (0.17 + 0.06 * clamp(S.v / 20, 0, 1)) * (1 - e),
+             the nose planing up out of it — more the faster you go. In the
+             air that goes, the deck levelling off about the foot: `sink` is
+             what keeps the foot at the height the snow had it. */
+          float: fl0 * (1 - e), sink: (RIG_FOOT - RIG_PIV) * fl0 * e,
           cp: Math.cos(pr), sp: Math.sin(pr), lat: S.rigLat,
           h: Math.max(0, S.y - surfY(S.x, S.z)),                // clear air under the board, m
-          lift: Math.sin(S.bob) * 0.008 * (1 - e) + 0.15*e - 0.8*S.sq };
+          lift: Math.sin(S.bob) * 0.008 * (1 - e) };
 }
 // Rider frame: f metres ahead of you, r metres to your right, h metres above the snow.
 function rigPt(f, r, h){
@@ -3672,9 +3687,14 @@ function rigPt(f, r, h){
 }
 // Board frame: a metres toward the nose, b metres toward its right edge, u metres above the deck.
 const RIG_PIV = 0.52;                     // where the deck crosses the snow line: a hand ahead of the front foot, which is under
-const deckH = (a, b, u) => u - (b - rig.bc)*rig.bank + (a - 0.1)*rig.tip + (a - RIG_PIV)*rig.float;      // height of a deck point over the snow (rig.bc: the centreline it rolls about — a ski rolls about its own)
+const deckH = (a, b, u) => u - (b - rig.bc)*rig.bank + (a - RIG_FOOT)*rig.tip + (a - RIG_PIV)*rig.float + rig.sink;      // height of a deck point over the snow (rig.bc: the centreline it rolls about — a ski rolls about its own)
+// a point of the deck, as [ahead of you, across]: swung about the front foot (in the air), then turned with the board
+function deckFR(a, b){
+  const da = a - RIG_FOOT, a2 = RIG_FOOT + da*rig.tc - b*rig.ts, b2 = da*rig.ts + b*rig.tc;
+  return [a2*rig.cs - b2*rig.sn, a2*rig.sn + b2*rig.cs];
+}
 function deckPt(a, b, u){
-  const f = a*rig.cs - b*rig.sn, rr = a*rig.sn + b*rig.cs;
+  const [f, rr] = deckFR(a, b);
   return rig.flat ? rigPt(f, rr, u) : rigPt(f, rr, deckH(a, b, u));
 }
 const snowPt = (a, b) => rigPt(a*rig.cs - b*rig.sn, a*rig.sn + b*rig.cs, 0);                   // the snow surface under (a, b)
@@ -3804,7 +3824,7 @@ function drawBoardShadow(){
     // the nose's own lift: not the roll of the board. (A ski is long: counted from the boot its whole length threw a stripe
     // that filled the gap to the other ski. Its shadow is its tip's, from the shovel forward, as the board's is its nose's.)
     const from = RIG_PIV + (D.slim ? 0.25 : 0);
-    const tall = (a, u) => NOSE_SHADE * Math.max(0, (a - from)*rig.float + (a - 0.1)*rig.tip + u);
+    const tall = (a, u) => NOSE_SHADE * Math.max(0, (a - from)*rig.float + (a - RIG_FOOT)*rig.tip + u);
     const cast = (a, b, u) => { const h = tall(a, u); return rigPt(a*rig.cs - b*rig.sn + sf*h, a*rig.sn + b*rig.cs + sr*h, 0); };
     let prev = null, prevTall = 0;
     for(let i=0;i<n;i++){
@@ -4154,7 +4174,7 @@ function drawSnowboard(){
 
   // the shin: out of the boot, back toward you and off the bottom of the frame
   const [aa, ab] = bootAB(-0.10, 0);
-  const af = aa*rig.cs - ab*rig.sn, ar = aa*rig.sn + ab*rig.cs;
+  const [af, ar] = deckFR(aa, ab);
   const leg = [[af - 0.012, ar, 0.14, 0.100], [0.085, ar*0.55, 0.44, 0.165], [-0.02, 0, 0.62, 0.215]];   // baggy above, but the cuff stops at the front of the boot
   limb(leg, '#2b333e');
   const hl = leg.map(([f, r, h]) => rigPt(f, r - s*0.022, h + 0.02));                                // a little light on the cloth
