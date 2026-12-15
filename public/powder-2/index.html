@@ -11,7 +11,7 @@
 <link rel="manifest" href="/powder-2/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/powder-2/icon-180.png">
 <meta http-equiv="Cache-Control" content="no-store" />
-<title>Endless Powder</title>
+<title>Eternal Powder</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;padding:0;height:100%;background:#0b1522;color:#eef4fb;overflow:hidden;
@@ -1618,7 +1618,7 @@ const YAW_MAX = 1.2, A_LAT = 9.5, W_CAP = 1.15;
      work, each per second: [the stance, per g of turn, at full speed], and per m/s of landing
      rest: how fast they come back, standing (per second)
      soft: how much of the edge and how much quickness is lost when cooked */
-const LEGS = { work: [0.0017, 0.0058, 0.0009], land: 0.0045, rest: 0.040, soft: [0.34, 0.16] };      // about three and a half minutes of linked turns from fresh to cooked; half a minute standing to come all the way back
+const LEGS = { work: [0.0050, 0.0170, 0.0026], land: 0.011, rest: 0.060, soft: [0.34, 0.16] };      // about seventy seconds of linked turns from fresh to cooked (it was three and a half minutes, which never came to matter); a cliff is a tenth of your legs; a quarter of a minute standing brings them all the way back
 const tired = () => { if(!legs) return 0; const u = clamp((S.burn - 0.55) / 0.45, 0, 1); return u*u*(3 - 2*u); };
 const AIR_G  = 6.2;     // what pulls you back once it has: two thirds of the real thing — a little float, but you FALL
 const POP    = 1.5;     // m/s of spring off the lip
@@ -4630,7 +4630,7 @@ function cardHTML(){
        <button class="bigbtn" id="goBtn">Drop in</button>`;
   const tally = !GAME ? '' : bank > 0 ? `<div class="how tally">${bank.toLocaleString()} point${bank === 1 ? '' : 's'} gathered so far. Pop the little puffs of snow; air counts too.</div>`
                          : '<div class="how tally">Pop the little puffs of snow as you go, if you like. Air counts too.</div>';
-  return `<h1>ENDLESS POWDER</h1>${body}
+  return `<h1>ETERNAL POWDER</h1>${body}
     <div class="how">${how}</div>${tally}
     <div class="groups">
       <section class="group">
