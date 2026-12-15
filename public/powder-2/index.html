@@ -3957,7 +3957,7 @@ function rigSetup(){
     S.rigRel += (wantRel - S.rigRel) * k;
     S.rigLat += (wantLat - (S.rigLat || 0)) * k;
   }
-  const pr = RIG_REL + 0.2*(S.rigRel - RIG_REL) + Math.atan(RIG_G0);
+  const pr = RIG_REL + clamp(0.2*(S.rigRel - RIG_REL), -0.05, 0.13) + Math.atan(RIG_G0);      // (and only so far: stopped on a bank, your foot climbed a quarter of the way up the frame)
   /* In the air the board moves, and the foot does not. It tips nose-high and
      swings a little across — both ABOUT the front foot, which stays exactly
      where it was in the frame, the same size, the boot sitting on the deck
@@ -4302,43 +4302,128 @@ function deckOutline(aTail, aWide, aTip, hw, rocker, b0, du, m){
    black in its shadow side, a broad dull sheen toward the sun — with a cuff
    where it comes down over the boot and a few folds where the knee bends it.
    (It was one flat stroke: a grey pipe.) */
-function limb(joints, col, top){                          // top: where the boot's ankle is on screen. The leg starts there, and eases back to its own line above
-  const N = 6, P = [];
-  const j0 = rigPt(joints[0][0], joints[0][1], joints[0][2]), ex = top ? top[0] - j0[0] : 0, ey = top ? top[1] - j0[1] : 0;
-  for(let n=0;n<joints.length-1;n++){
-    const A = joints[n], B = joints[n+1];
-    for(let k = n ? 1 : 0; k <= N; k++){
-      const t = k/N, q = rigPt(lerp(A[0],B[0],t), lerp(A[1],B[1],t), lerp(A[2],B[2],t));
-      const w = 1 - (n + t) / (joints.length - 1);
-      P.push([q[0] + ex*w, q[1] + ey*w, rig.kf * lerp(A[3],B[3],t) / Math.max(q[2], 0.25)]);
-    }
+/* Where that leg runs. Think of a camera on your helmet: your hip is almost
+   straight below it, so on screen a leg is ONE straight line from the boot to
+   the point beneath your head, off the bottom of the frame, and it widens all
+   the way because every centimetre of it is nearer the lens than the last.
+   (It had a joint in it, and a second line above the joint. That was made to
+   peep in at the very bottom of the frame; stopped on a bank, with the foot
+   riding higher and the leg in full view, it was a leg with a kink in it.)
+   And it settles ON the boot: it starts on the boot's own centreline, hardly
+   wider than the boot is, leaves along a line halfway between the boot's and
+   its own, and only then fills out. (It began as a round-ended tube half as
+   wide again as the boot and pointing its own way, and where the two met it
+   looked like a broken ankle.)
+   ank: where the hem lies on the boot; toe: a point of the boot's centreline
+   ahead of it, both on screen; hip: how far out the hip is, m, + to the right;
+   w0: the hem's width, px. */
+function legLine(ank, toe, hip, w0, stiff, fol = 1){              // stiff: how far the boot holds the shin to its own line (a ski boot, mostly; a soft snowboard boot, a little)
+  const under = Math.PI/2 - Math.asin(clamp(rig.sp, -1, 1));                                // from the middle of your gaze to straight down
+  const ey = Math.max(H + 60, rig.cy + rig.kf*(under + 0.10)), ux = W/2 + hip*rig.kf*0.9;
+  const ax = ank[0] - toe[0], ay = Math.max(ank[1] - toe[1], Math.abs(ax)*0.7, 1);
+  const ex = lerp(ux, ank[0] + ax/ay*(ey - ank[1]), stiff);
+  const L = Math.hypot(ex - ank[0], ey - ank[1]) || 1, bl = Math.hypot(ank[0] - toe[0], ank[1] - toe[1]) || 1;
+  let dx = (ex - ank[0])/L + fol*(ank[0] - toe[0])/bl, dy = (ey - ank[1])/L + fol*(ank[1] - toe[1])/bl;      // fol: how much it sets off along the boot before it turns for the hip const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+  const c = Math.min(L*0.30, w0*1.5), cx = ank[0] + dx*c, cy = ank[1] + dy*c, P = [], N = 30;
+  for(let i=0;i<=N;i++){
+    const t = (i/N)**1.5, u = 1 - t, px = t*L / w0;                                         // (px: how far from the hem, in hems)
+    P.push([u*u*ank[0] + 2*u*t*cx + t*t*ex, u*u*ank[1] + 2*u*t*cy + t*t*ey, w0 * (1 + 0.24*px**1.3 / (1 + 0.12*px))]);
   }
+  return P;
+}
+/* The pant leg on the boot. Its opening is a LOOP round the ankle, and it hangs
+   over the boot all the way round: down over the instep in front, and down
+   over the heel behind, a little lower there. The leg comes up out of that
+   loop. (With only the front of the hem drawn, the cloth lay on the boot on one
+   side and simply left it on the other, and that missing side was what made
+   the ankle look broken.)
+   pt: the boot's own frame (see bootLoft); o: the loop — its ends along the
+   boot, its half-width, and how high it lies in front and behind, m. */
+function hull(Q){                                         // the tight outline round a set of points
+  Q = Q.map((q, i) => [q[0], q[1], i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = L => { const R = []; for(const q of L){ while(R.length > 1){ const a = R[R.length-2], b = R[R.length-1]; if((b[0]-a[0])*(q[1]-a[1]) - (b[1]-a[1])*(q[0]-a[0]) <= 0) R.pop(); else break; } R.push(q); } R.pop(); return R; };
+  return half(Q).concat(half(Q.slice().reverse()));
+}
+function pantLeg(pt, hip, stiff, o){
+  const NH = 60, pc = (o.p0 + o.p1)/2, pa = (o.p1 - o.p0)/2, hem = [];
+  for(let k=0;k<NH;k++){ const th = k/NH*6.2832, c = Math.cos(th), sn = Math.sin(th), wv = 1 + 0.030*Math.sin(5*th + 0.7) + 0.018*Math.sin(8*th + 2.1);      // cloth this loose does not hang in a clean oval
+    hem.push(pt(pc + pa*wv*c, o.b*wv*sn, lerp(o.back, o.front, (c + 1)/2))); }
+  const ank = pt(pc, 0, 0.135), toe = pt(pc + 0.12, 0, 0.10);
+  const P0 = legLine(ank, toe, hip, 10, stiff, 0), d0 = Math.hypot(P0[4][0]-ank[0], P0[4][1]-ank[1]) || 1, nx = -(P0[4][1]-ank[1])/d0, ny = (P0[4][0]-ank[0])/d0;
+  let lo = 1e9, hi = -1e9; for(const q of hem){ const e = (q[0]-ank[0])*nx + (q[1]-ank[1])*ny; lo = Math.min(lo, e); hi = Math.max(hi, e); }
+  const w0 = (hi - lo)*o.leg, mid = (hi + lo)/2, P = legLine([ank[0] + nx*mid, ank[1] + ny*mid], [toe[0] + nx*mid, toe[1] + ny*mid], hip, w0, stiff, 0), n = P.length;      // narrower than the loop, and straight up out of the middle of it: the cuff stands out past it all round
+  const T = P.map((p, i) => { const a = P[Math.max(0, i-1)], b = P[Math.min(n-1, i+1)], d = Math.hypot(b[0]-a[0], b[1]-a[1]) || 1; return [(b[0]-a[0])/d, (b[1]-a[1])/d]; });
+  const along = [], puff = (i, q) => 1 + 0.045*Math.abs(q)*Math.exp(-along[i]*0.55)*Math.sin(along[i]*8.5 + (q > 0 ? 0.6 : 2.9));      // the edges swell and tuck where the cloth stacks, each side its own way
+  const at = (i, q) => { const h = q*P[i][2]/2*puff(i, q); return [P[i][0] - T[i][1]*h, P[i][1] + T[i][0]*h]; };       // q: across it, −1 to 1
+  { let d = 0; for(let i=0;i<n;i++){ if(i) d += Math.hypot(P[i][0]-P[i-1][0], P[i][1]-P[i-1][1]); along.push(d / w0); } }
+  const idx = d => { let i = 0; while(i < n-2 && along[i] < d) i++; return i; };
+  const path = (R, close) => { ctx.beginPath(); R.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if(close) ctx.closePath(); };
+  const line = (R, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w; path(R); ctx.stroke(); };
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  // the sun is ahead and to the left: the sheen sits up and left of the middle of the tube
-  for(const [wf, off, c] of [[1, 0, '#0d1014'], [0.74, 0.10, '#191e25'], [0.46, 0.20, '#262d37'], [0.20, 0.28, '#343d49']]){
-    ctx.strokeStyle = c;
-    for(let i=1;i<P.length;i++){
-      const a = P[i-1], b = P[i], w = (a[2] + b[2]) / 2;
-      ctx.lineWidth = w * wf;
-      ctx.beginPath(); ctx.moveTo(a[0] - w*off, a[1] - w*off*0.7); ctx.lineTo(b[0] - w*off, b[1] - w*off*0.7); ctx.stroke();
-    }
+
+  for(const [w, a] of [[0.08, 0.05], [0.04, 0.12]]){ ctx.strokeStyle = `rgba(6,12,26,${a})`; ctx.lineWidth = w0*w; path(hem, true); ctx.stroke(); }      // its shade, on the boot and the deck round it
+  // the silhouette: the loop and the leg above it, drawn tight together
+  const j = Math.max(2, idx(o.bell)), H0 = hull(hem.map(q => [lerp(q[0], ank[0], 0.05), lerp(q[1], ank[1], 0.05)]).concat([at(j, 1), at(j, -1)]));
+  const turn = R => R.reduce((a, q, k) => { const e = R[(k+1) % R.length]; return a + q[0]*e[1] - e[0]*q[1]; }, 0);
+  const body = new Path2D(); for(const R of [H0, turn(hem)*turn(H0) < 0 ? hem.slice().reverse() : hem]){ R.forEach((q, k) => k ? body.lineTo(q[0], q[1]) : body.moveTo(q[0], q[1])); body.closePath(); }
+  const up = new Path2D(); { const A = [], B = []; for(let i=j-1;i<n;i++){ A.push(at(i, 1)); B.push(at(i, -1)); } const U = A.concat(B.reverse());
+    if(turn(U)*turn(H0) < 0) U.reverse();                                                   // both wound the same way, or the clip below has a hole where they overlap
+    U.forEach((q, k) => k ? up.lineTo(q[0], q[1]) : up.moveTo(q[0], q[1])); up.closePath(); }
+  ctx.fillStyle = '#0d1014'; ctx.fill(body); ctx.fill(up);
+  ctx.save();
+  { const both = new Path2D(); both.addPath(body); both.addPath(up); ctx.clip(both); }
+  // round because it is shaded round: the sheen lies toward the sun's side, up and to the left, whichever way the leg runs
+  const sun = T[n>>2][1]*-0.8 + T[n>>2][0]*0.6 < 0 ? 1 : -1;
+  for(let n2=0;n2<9;n2++){ const e2 = n2/8, c = lerp(0.06, 0.33, e2), w = lerp(0.90, 0.10, e2), col = `rgb(${Math.round(lerp(17,45,e2))},${Math.round(lerp(21,53,e2))},${Math.round(lerp(26,64,e2))})`;
+    const A = [], B = []; for(let i=0;i<n;i++){ A.push(at(i, sun*c + w)); B.push(at(i, sun*c - w)); }
+    const cp = at(0, sun*c), R = []; for(let k=1;k<8;k++){ const th = Math.PI*k/8, q = at(0, sun*c - w*Math.cos(th)), e = Math.sin(th)*w0*0.34*(0.5 + 0.5*w); R.push([q[0] - T[0][0]*e, q[1] - T[0][1]*e]); }
+    ctx.fillStyle = col; path(A.reverse().concat(R.reverse(), B), true); ctx.fill();
   }
-  // the cuff, lying over the top of the boot
-  { const a = P[0], b = P[1], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy/d, ny = dx/d, w = a[2] * 0.53;
-    ctx.strokeStyle = '#0a0c10'; ctx.lineWidth = Math.max(1.5, a[2] * 0.11); ctx.lineCap = 'butt';
-    ctx.beginPath(); ctx.moveTo(a[0] + nx*w, a[1] + ny*w); ctx.quadraticCurveTo(a[0] - dx/d*a[2]*0.16, a[1] - dy/d*a[2]*0.16, a[0] - nx*w, a[1] - ny*w); ctx.stroke(); }
-  // folds: short soft creases across it, where the cloth bunches
-  ctx.lineCap = 'round';
-  for(const [at, side, len] of [[0.22, 1, 0.50], [0.36, -1, 0.42], [0.52, 1, 0.56], [0.70, -1, 0.44]]){
-    const i = Math.min(P.length - 2, Math.max(1, Math.round(at * (P.length - 1)))), a = P[i], b = P[i+1];
-    const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, nx = -dy/d * side, ny = dx/d * side, w = a[2] / 2;
-    ctx.strokeStyle = 'rgba(4,6,9,.55)'; ctx.lineWidth = Math.max(1, a[2] * 0.045);
-    ctx.beginPath(); ctx.moveTo(a[0] + nx*w*0.92, a[1] + ny*w*0.92);
-    ctx.quadraticCurveTo(a[0] + nx*w*0.5 + dx/d*w*0.30, a[1] + ny*w*0.5 + dy/d*w*0.30, a[0] + nx*w*(0.92 - len*1.6) + dx/d*w*0.12, a[1] + ny*w*(0.92 - len*1.6) + dy/d*w*0.12); ctx.stroke();
-    ctx.strokeStyle = 'rgba(86,100,118,.30)'; ctx.lineWidth = Math.max(1, a[2] * 0.03);
-    ctx.beginPath(); ctx.moveTo(a[0] + nx*w*0.80 + dx/d*w*0.16, a[1] + ny*w*0.80 + dy/d*w*0.16);
-    ctx.quadraticCurveTo(a[0] + nx*w*0.45 + dx/d*w*0.44, a[1] + ny*w*0.45 + dy/d*w*0.44, a[0] + nx*w*(0.86 - len*1.4) + dx/d*w*0.28, a[1] + ny*w*(0.86 - len*1.4) + dy/d*w*0.28); ctx.stroke();
+  /* The pants are longer than the leg, so the extra cloth stands on the boot
+     and folds: across the leg, not down it. Soft, uneven folds, close together
+     at the boot and dying out up the shin; each starts on one side and gives
+     out before it gets to the other (a ring all the way round is a sausage),
+     a shadow in the tuck and a little light along the top of the roll. */
+  const pos = (d, q) => { let i = 0; while(i < n-2 && along[i+1] < d) i++; const f = (d - along[i])/((along[i+1] - along[i]) || 1), u = at(i, q), v = at(i+1, q); return [lerp(u[0], v[0], f), lerp(u[1], v[1], f)]; };
+  /* And it is shell cloth — nylon, Gore-Tex: thin and stiff, so it does not
+     roll over softly, it CREASES. Each fold is a line round the leg with a soft corner in it (kn:
+     where along it, up: how far the corner is pushed up the leg), a hard edge
+     on the tuck, a flat face above that takes the light as one plane, and a
+     thin bright line where the cloth turns over. */
+  const crease = (d, q0, q1, tilt, kn, up, w0a, w1a, col) => {                               // a sliver along the fold, from w0a to w1a above its line (in hems), sharp at both ends
+    const U = [], V = [], i = idx(Math.max(0, d)), sag = lerp(0.42, 0.25, clamp(d/1.4, 0, 1));      // it goes round a round leg: every fold bows, up the shin too
+    for(let m=0;m<=16;m++){
+      const t = m/16, q = lerp(q0, q1, t), e = pos(d + tilt*q, q), k0 = t < kn ? t/kn : (1-t)/(1-kn), k = lerp(k0, Math.sin(k0*Math.PI/2), 0.75), g = (-sag*Math.sqrt(Math.max(0, 1 - q*q)) + up*k)*w0;
+      U.push([e[0] + T[i][0]*(g + w0a*k*w0), e[1] + T[i][1]*(g + w0a*k*w0)]); V.push([e[0] + T[i][0]*(g + w1a*k*w0), e[1] + T[i][1]*(g + w1a*k*w0)]); }
+    ctx.fillStyle = col; path(U.concat(V.reverse()), true); ctx.fill(); };
+  ctx.lineJoin = 'miter';
+  for(const [d, q0, q1, tilt, kn, up, deep, al] of [
+    [0.04, -1.02, 0.50, 0.05, 0.64, 0.040, 0.095, .85], [0.13, -0.10, 1.02, -0.10, 0.34, -0.030, 0.085, .78], [0.27, -0.84, 0.62, 0.12, 0.42, 0.060, 0.125, .85],
+    [0.37, 0.22, 1.02, -0.12, 0.50, 0.035, 0.080, .62], [0.56, -1.02, 0.30, -0.17, 0.66, 0.050, 0.150, .70],
+    [0.95, -0.30, 1.02, 0.22, 0.36, -0.045, 0.145, .50], [1.75, -1.02, 0.20, -0.26, 0.60, 0.050, 0.120, .34]]){
+    const lit = clamp(1 - Math.abs((q0 + q1)/2 - sun*0.35)*0.60, 0.40, 1);                  // the faces on the sun's side take more of it
+    crease(d, q0, q1, tilt, kn, up, -deep*0.95, 0, `rgba(3,5,9,${al*0.30})`);                  // below the fold: the shade it throws, going off
+    crease(d, q0, q1, tilt, kn, up, -deep*0.42, 0, `rgba(3,5,9,${al*0.62})`);                  // …and hard against it, the tuck
+    crease(d, q0, q1, tilt, kn, up, 0, deep*1.05, `rgba(92,110,134,${al*0.24*lit})`);          // above it: one flat face
+    crease(d, lerp(q0, q1, 0.08), lerp(q0, q1, kn), tilt, 0.72, up*1.0, 0, deep*0.60, `rgba(120,140,166,${al*0.16*lit})`);      // the half of it that faces the light a little more
+    crease(d, lerp(q0, q1, 0.10), lerp(q0, q1, 0.90), tilt, kn, up, deep*0.02, deep*0.17, `rgba(176,196,220,${al*0.40*lit})`);      // the turn of the cloth
   }
+  // the crinkles between, short and nearly straight, where one crease runs into the next
+  for(const [d0, qa, d1, qb, al] of [[0.06, 0.34, 0.20, 0.12, .50], [0.22, -0.56, 0.36, -0.36, .46], [0.30, 0.46, 0.44, 0.60, .46], [0.52, -0.20, 0.80, 0.06, .36], [0.70, 0.66, 1.00, 0.46, .32], [1.20, -0.40, 1.55, -0.58, .24]]){
+    const u = pos(d0, qa), v = pos(d1, qb), g = 0.24*w0*Math.max(0, 1 - d0/1.4), A = [u[0] - T[0][0]*g, u[1] - T[0][1]*g], B = [v[0] - T[0][0]*g, v[1] - T[0][1]*g];
+    const bow = (ox, oy) => { const R = []; for(let m=0;m<=6;m++){ const t = m/6, f = 0.035*w0*Math.sin(Math.PI*t); R.push([lerp(A[0], B[0], t) - T[0][0]*f + ox, lerp(A[1], B[1], t) - T[0][1]*f + oy]); } return R; };
+    line(bow(0, 0), `rgba(3,5,9,${al})`, Math.max(0.8, w0*0.016));
+    line(bow(-0.014*w0, -0.010*w0), `rgba(150,170,196,${al*0.42})`, Math.max(0.7, w0*0.011));
+  }
+  ctx.lineJoin = 'round';
+  ctx.restore();
+  // the hem: the part of the loop that shows, front, sides and back
+  // (the leg rises toward your eye, so it hides whatever of the loop lies behind it)
+  const bare = q => { const dx = q[0] - P[0][0], dy = q[1] - P[0][1]; return dx*T[0][0] + dy*T[0][1] < w0*0.10 || Math.abs(dy*T[0][0] - dx*T[0][1]) > w0*0.49; };
+  const rim = (k, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+    for(let i=0;i<NH;i++){ const u = hem[i], v = hem[(i+1) % NH]; if(!bare(u) || !bare(v)) continue; ctx.moveTo(lerp(u[0], ank[0], k), lerp(u[1], ank[1], k)); ctx.lineTo(lerp(v[0], ank[0], k), lerp(v[1], ank[1], k)); } ctx.stroke(); };
+  rim(0.01, '#07090c', Math.max(1.2, w0*0.030));
+  rim(0.055, 'rgba(120,138,162,.20)', Math.max(1, w0*0.018));                                // a thread of light along the turned edge
 }
 
 /* A boot, as a soft thing with a foot in it rather than a stack of plates.
@@ -4646,14 +4731,7 @@ function drawSnowboard(){
   bootStrap(boot, bootPt, 0.104, 0.136, 1, BO);                                  // toe strap, over the cap
 
   // the shin: out of the boot, back toward you and off the bottom of the frame
-  const [aa, ab] = bootAB(-0.10, 0);
-  const [af, ar] = deckFR(aa, ab);
-  const leg = [[af - 0.012, ar, 0.14, 0.100], [0.085, ar*0.55, 0.44, 0.165], [-0.02, 0, 0.62, 0.215]];   // baggy above, but the cuff stops at the front of the boot
-  const ank = deckPt(aa - 0.012, ab, 0.14), j0 = rigPt(leg[0][0], leg[0][1], leg[0][2]);
-  limb(leg, '#2b333e', ank);
-  const hl = leg.map(([f, r, h], n) => { const q = rigPt(f, r - s*0.022, h + 0.02), w = 1 - n/2; return [q[0] + (ank[0]-j0[0])*w, q[1] + (ank[1]-j0[1])*w]; });                                // a little light on the cloth
-  ctx.strokeStyle = 'rgba(140,164,194,.16)'; ctx.lineWidth = rig.kf * 0.036; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.beginPath(); ctx.moveTo(hl[0][0], hl[0][1]); ctx.lineTo(hl[1][0], hl[1][1]); ctx.lineTo(hl[2][0], hl[2][1]); ctx.stroke();
+  pantLeg(bootPt, -s*0.05, 0.12, { p0: -0.254, p1: 0.034, b: 0.132, front: 0.092, back: 0.010, leg: 0.93, bell: 0.62 });
 }
 
 /* Fat powder skis: the tips running out ahead of you, a boot and a shin on
@@ -4688,8 +4766,7 @@ function drawSkis(){
     const boot = bootLoft(skPt, SO);
     bootStrap(boot, skPt, 0.030, 0.052, side, SO);                               // two buckles over the instep
     bootStrap(boot, skPt, 0.086, 0.106, side, SO);
-    const a0 = F0 - 0.07, f0 = a0*rig.cs - b0*rig.sn, r0 = a0*rig.sn + b0*rig.cs;
-    limb([[f0, r0, 0.18, 0.150], [0.12, r0*0.8, 0.44, 0.182], [0.0, r0*0.6, 0.62, 0.21]], '#2b333e', deckPt(a0, b0, 0.18));
+    pantLeg(skPt, side*0.13, 0.62, { p0: -0.236, p1: 0.040, b: 0.091, front: 0.100, back: 0.012, leg: 0.95, bell: 0.62 });
   }
   onSki(0);
 }
