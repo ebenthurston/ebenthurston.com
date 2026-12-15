@@ -477,47 +477,58 @@ const R1A = 4.2, R1K = 0.0419, R2A = 0.95, R2K = 0.1013;
 let ROLL = 1, SHELF = 1, TREE_BASE = 0.07, TREE_LO = 0.40, TREE_TOP = 0.73, CLEAR_D = 58, CLEAR_J = 40, DROP_P = 0.46;   // by hill: see PITCHES
 const X1A = 2.3, X1KX = 0.030, X1KZ = 0.011;
 const X2A = 0.9, X2KX = 0.081, X2KZ = 0.026;
-/* The bowl is a bowl: a scoop, not a trough. (Its first cut had two walls
-   running dead straight down the hill, and that is a gully.)
-   The hill is a chain of them, each about 480 m from rim to rim. You come
-   over a rim through a throat a hundred metres wide; below it the floor
-   opens out to three hundred, the walls curving away round you on both
-   hands; and then they come back in, wrapping round to the next throat —
-   so from anywhere inside, the walls ahead are turned to face you, and the
-   bottom of the bowl is a notch in them with the valley through it.
-   It is scooped down the fall line as well: steepest just under the rim,
-   easing toward the bottom, and rolling over the next rim into the next one
-   (28° at its gentlest, 37° under a rim).
-   The walls themselves are one smooth curve up from the floor — gently,
-   then steeply, then easing onto a rim. Nothing to hit, and nothing that
-   stops you: a wall only costs you speed as you climb it and bends your
-   line back down (see update). The other hill has none of this.
-     BW_H — how high a wall's rim stands above the floor (m)
-     BW_L — how far a wall runs out from the floor's edge to its rim (m)
-     BW_P — rim to rim, down the hill (m);  BW_S — how much the pitch swings */
+/* The bowl is a bowl: a soup bowl, not a gully — Vail's back bowls are the
+   picture. (Its first cut was two walls dead straight down the hill. Its
+   second was a chain of small bowls, rim to rim every 480 m, and between
+   them the floor closed to a throat a hundred metres wide: so there was
+   always a notch ahead with a wall on either hand, which is a gully again.)
+   Now it is ONE bowl, enormous, and it never ends: 1100 to 1370 m from rim to
+   rim — Vail's seven lie along some six miles, so about that each — nearly flat through the middle, curving up by degrees — there is no
+   place where the floor stops and a wall begins — to sides that stand a long
+   way off and go on curving round ahead of you. No such bowl exists: a real
+   one has a bottom. Nobody is going to notice. Its width drifts, on two slow
+   waves that never line up, so it does not repeat, and it never pinches.
+   And it swings, slowly, from side to side as it goes down. In a bowl that
+   size you are nearly always nearer one side than the other: one slope
+   standing up beside you, the far one small and pale across the way. (Kept
+   dead centre in it, both were so far off that it was simply a plain hill.)
+   You drop in close under one side; a minute or three later it has drawn
+   off and the other is coming in.
+   The pitch still breathes a little on the way down (28° to 37°).
+   A side costs you speed as you climb it and bends your line back down (see
+   update): nothing to hit, nothing that stops you. The other hill has none
+   of this.
+     bowlR — how far the rim is from the middle (m);  BW_C — the rim's height, as a share of that
+     BW_E  — how flat the middle is (higher: flatter, and the sides come up later)
+     BW_F  — how much of the way out counts as the middle: cliffs stand there, and the trees thin out past it
+     BW_P, BW_S — how long the pitch's breathing is (m), and how deep */
 let BOWL = false;
-const BW_H = 70, BW_L = 150, BW_P = 480, BW_Z0 = 16, BW_S = 0.085, BW_K = 2 * Math.PI / BW_P;
-const bowlMid   = z => 28 * Math.sin(z * 0.0031) * ((SEED | 0) & 1 ? 1 : -1);
-const bowlMidD  = z => 28 * 0.0031 * Math.cos(z * 0.0031) * ((SEED | 0) & 1 ? 1 : -1);
-const bowlHalf  = z => 102.5 - 47.5 * Math.cos((z + BW_Z0) * BW_K);            // 55 m at a throat, 150 m at the widest
-const bowlHalfD = z => 47.5 * BW_K * Math.sin((z + BW_Z0) * BW_K);
-function bowlOut(x, z){                              // metres up the wall from the floor's edge; <= 0 on the floor
+const BW_C = 0.32, BW_E = 3.3, BW_F = 0.55, BW_P = 900, BW_Z0 = 16, BW_S = 0.085, BW_K = 2 * Math.PI / BW_P;
+const bowlSide  = () => (SEED | 0) & 1 ? 1 : -1;
+const bowlMid   = z => (200 * Math.cos(z * 0.0020) + 45 * Math.sin(z * 0.0029)) * bowlSide();
+const bowlMidD  = z => (-200 * 0.0020 * Math.sin(z * 0.0020) + 45 * 0.0029 * Math.cos(z * 0.0029)) * bowlSide();
+const bowlR     = z => 618 + 42 * Math.sin(z * 0.0047 + SEED % 6) + 25 * Math.sin(z * 0.0029 + SEED % 5);
+const bowlRD    = z => 42 * 0.0047 * Math.cos(z * 0.0047 + SEED % 6) + 25 * 0.0029 * Math.cos(z * 0.0029 + SEED % 5);
+const bowlHalf  = z => BW_F * bowlR(z);
+const bowlG     = u => { if(u >= 1) return 1; const q = Math.pow(u, BW_E); return q * (1 + BW_E/2 - BW_E/2 * u*u); };      // the bowl's section: 0 in the middle, 1 at the rim
+const bowlGD    = u => u >= 1 || u <= 0 ? 0 : BW_E * (BW_E + 2) / 2 * Math.pow(u, BW_E - 1) * (1 - u*u);
+function bowlOut(x, z){                              // metres out past the middle; <= 0 in it
   return BOWL ? Math.abs(x - bowlMid(z)) - bowlHalf(z) : -1e9;
 }
 function bowlY(x, z){
   if(!BOWL) return 0;
-  const t = bowlOut(x, z) / BW_L;
-  return (t <= 0 ? 0 : t >= 1 ? BW_H : BW_H * t*t*(3 - 2*t)) - BW_S / BW_K * Math.sin((z + BW_Z0) * BW_K - 0.63);
+  const R = bowlR(z);
+  return BW_C * R * bowlG(Math.abs(x - bowlMid(z)) / R) - BW_S / BW_K * Math.sin((z + BW_Z0) * BW_K - 0.63);
 }
 function bowlDx(x, z){
-  const t = bowlOut(x, z) / BW_L;
-  return t <= 0 || t >= 1 ? 0 : (x > bowlMid(z) ? 1 : -1) * BW_H * 6*t*(1 - t) / BW_L;
+  if(!BOWL) return 0;
+  const d = x - bowlMid(z);
+  return Math.sign(d) * BW_C * bowlGD(Math.abs(d) / bowlR(z));
 }
 function bowlDz(x, z){
   if(!BOWL) return 0;
-  const t = bowlOut(x, z) / BW_L, long = -BW_S * Math.cos((z + BW_Z0) * BW_K - 0.63);
-  if(t <= 0 || t >= 1) return long;
-  return long + BW_H * 6*t*(1 - t) / BW_L * (-(x > bowlMid(z) ? 1 : -1) * bowlMidD(z) - bowlHalfD(z));
+  const d = x - bowlMid(z), u = Math.abs(d) / bowlR(z), gd = bowlGD(u);
+  return -BW_S * Math.cos((z + BW_Z0) * BW_K - 0.63) + BW_C * (bowlRD(z) * (bowlG(u) - u*gd) - Math.sign(d) * bowlMidD(z) * gd);
 }
 function surfY(x, z){                               // world height of the snow
   const f = featNear(x, z);
@@ -564,7 +575,13 @@ function featAt(ci, cj){
   let f = featCache.get(key);
   if(f !== undefined) return f;
   f = null;
-  if(rnd(ci, cj, 31) < 0.95){
+  /* In the bowl they stand apart: one place in three along a row, a different
+     third each row. Each is a mound forty metres wide, and with one in every
+     place they stood shoulder to shoulder right across the floor — and what
+     lies between two mounds is a notch. That, more than the bowl's own sides,
+     was what made it look like a gully, whatever shape the bowl was. */
+  const apart = !BOWL || (((ci + Math.floor(rnd(5, cj, 39) * 3)) % 3) + 3) % 3 === 0;
+  if(apart && rnd(ci, cj, 31) < 0.95){
     const drop = rnd(ci, cj, 32) < DROP_P;
     /* A drop is a place, not a step cut in a plane — and it is never a hole.
        Everything about it stands ABOVE the hill: the slope eases off into a
@@ -696,7 +713,7 @@ function treeRaw(i, j){
      meadow over another two-fifths. Twice the first cut, and still easy — a
      rider steering a fifth of the time threads all of it. */
   const stand = clamp((dens - TREE_LO) / 0.26, 0, 1);
-  const p = (TREE_BASE + (TREE_TOP - TREE_BASE)*stand*stand) * open * (1 - 0.8 * clamp(bowlOut(i*SP, z0) / 70, 0, 1));   // (they thin out up a bowl's walls)
+  const p = (TREE_BASE + (TREE_TOP - TREE_BASE)*stand*stand) * open * (1 - 0.8 * clamp(bowlOut(i*SP, z0) / 180, 0, 1));   // (they thin out up a bowl's sides)
   if(rnd(i,j,1) >= p){
     if(rnd(i,j,11) < 0.022 * open) return rockAt(i, j, z0);
     return null;
@@ -2011,9 +2028,9 @@ const FOG = HAZE;
 const WEATHERS = {
   sun:   { name: 'Bluebird', sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [0, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
-  fog:   { name: 'Flat light', sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
+  fog:   { name: 'Flat light', sunK: 0, shade: 0, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
            sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [0, 0.25, 0.5],  line: 'A wide-open field in flat light, and nowhere to be.' },
-  snow:  { name: 'Dumping', deck: 0.030, sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
+  snow:  { name: 'Dumping', deck: 0.030, sunK: 0, shade: 0, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
@@ -2310,7 +2327,7 @@ function render(){
   drawSky();
   drawRidges();          // distant peaks sit behind the snow, not on top of it
   drawGround();          // the snow's tone and the shadows lying on it, laid down soft (see drawGround)
-  drawDrift();
+  if(SUNK > 0.05) drawDrift();                     // flat light, or a storm: with no sun there is nothing to see the snow's surface by — that is what is so hard about it
   drawSparkle();
   let li = 0, pi = 0;
   if(wxOf().veil) drawSnowVeil(0);                 // the white in the air down the hill: behind everything that stands on it
@@ -2479,6 +2496,7 @@ function snowLight(wx, wz, f){            // 0 = full shade … 1 = full sun
      gone everywhere. */
   let L = (SUNV[1] + TANS*SUNV[2]) / Math.sqrt(1 + TANS*TANS);
   // wind-worked drifts close in, so the snow underfoot is not a blank sheet
+  if(SUNK < 0.05) f = 1e9;                          // …but with no sun a blank sheet is just what it is
   if(f < 160) L += (vnoise(wx*0.19, wz*0.075, 31) - .5) * 0.10 * (1 - f/160);
   if(f < 45)  L += (vnoise(wx*0.62, wz*0.24, 33) - .5) * 0.05 * (1 - f/45);
   /* Sunlit snow is very nearly white wherever the sun reaches it at all, and
@@ -2888,39 +2906,46 @@ function drawSparkle(){
    (give or take the wind there), and every one has its own length, weight,
    bend and strength. (They were hard-edged blue lens shapes at three times
    this strength: stickers on the snow.) Each is a stamp of a soft-edged
-   shape made once, so the softness costs nothing. */
+   shape made once, so the softness costs nothing.
+   And they are lit by the sun that lights everything else. Each is a small
+   ridge: bright on the side toward the sun, and throwing its shade off the
+   other side the way the trees throw theirs, on the ground and in
+   perspective. One that runs along with the light has no shaded side and all
+   but goes; a scour is a hollow, so it is the rim nearest the sun that
+   shades it. (Their dark and light sides used to be put on just anyhow.) */
 let driftSp = null;
 function driftSprites(){
   if(driftSp) return driftSp;
-  const lens = (col, bow) => {
-    const c = document.createElement('canvas'); c.width = 160; c.height = 48;
+  const cast = (col, bow) => {                           // a ridge along y = 14, and what it throws, thinning out to y = 44
+    const c = document.createElement('canvas'); c.width = 160; c.height = 60;
     const g = c.getContext('2d'); g.fillStyle = col; g.globalAlpha = 0.15;
-    for(let n=0;n<8;n++){                                // the same sliver, smaller and smaller: dense at the heart, nothing at the rim
-      const k = 1 - n*0.105, hw = 76*k, th = 19*k, by = bow*9;
-      g.beginPath(); g.moveTo(80 - hw, 24 + by);
-      g.quadraticCurveTo(80, 24 - by - th, 80 + hw, 24 + by);
-      g.quadraticCurveTo(80, 24 - by + th, 80 - hw, 24 + by); g.fill();
+    for(let n=0;n<8;n++){                                // the same sliver, smaller and smaller: dense by the ridge, nothing at the far side
+      const k = 1 - n*0.115, hw = 76*(1 - n*0.07), y = 14 + bow*4, up = 2*(3 + 0.4*(7 - n)), dn = 2*30*k;
+      g.beginPath(); g.moveTo(80 - hw, y);
+      g.quadraticCurveTo(80, y - bow*8 - up, 80 + hw, y);
+      g.quadraticCurveTo(80, y - bow*8 + dn, 80 - hw, y); g.fill();
     }
     return c;
   };
-  const dish = document.createElement('canvas'); dish.width = dish.height = 64;
-  { const g = dish.getContext('2d'), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    rg.addColorStop(0, 'rgba(124,150,200,.85)'); rg.addColorStop(.45, 'rgba(124,150,200,.45)'); rg.addColorStop(1, 'rgba(124,150,200,0)');
-    g.fillStyle = rg; g.fillRect(0, 0, 64, 64); }
-  driftSp = { shade: [-1, 0, 1].map(bw => lens('rgb(120,147,198)', bw)), light: [-1, 0, 1].map(bw => lens('#fff', bw)), dish };
+  driftSp = { shade: [-1, 0, 1].map(bw => cast('rgb(120,147,198)', bw)), light: [-1, 0, 1].map(bw => cast('#fff', bw)) };
   return driftSp;
 }
 function drawDrift(){
   const C = 2.3, R = 40, SP_ = driftSprites();
   const i0 = Math.floor((cam.x - R*1.4) / C), i1 = Math.ceil((cam.x + R*1.4) / C);
   const j0 = Math.floor((cam.z - 2) / C),     j1 = Math.ceil((cam.z + R) / C);
-  const stamp = (img, a, b, lw, al, oy) => {             // a soft shape laid from a to b, lw thick at its middle
-    const dx = b.sx - a.sx, dy = b.sy - a.sy, len = Math.hypot(dx, dy);
+  const lay = (img, a, b, c, d, al, min) => {            // laid along a-b, and thrown from c to d: at least `min` px of it
+    const ux = b.sx - a.sx, uy = b.sy - a.sy, len = Math.hypot(ux, uy);
     if(len < 3 || al < 0.008) return;
+    let vx = d.sx - c.sx, vy = d.sy - c.sy;
+    const deep = Math.abs(ux*vy - uy*vx) / len;          // how thick it stands on screen
+    const most = Math.max(min, len * 0.24);              // seen end-on, a ridge is short and its shade is not: together, a blob
+    if(deep > most){ vx *= most/deep; vy *= most/deep; }
+    if(deep < min){ const s = (ux*vy - uy*vx) < 0 ? -1 : 1, e = (min - deep) * s / len; vx -= uy*e; vy += ux*e; }
     ctx.save();
     ctx.globalAlpha = Math.min(1, al);
-    ctx.translate((a.sx + b.sx)/2, (a.sy + b.sy)/2 + oy); ctx.rotate(Math.atan2(dy, dx));
-    ctx.drawImage(img, -len*0.525, -lw*2, len*1.05, lw*4);
+    ctx.transform(ux/152, uy/152, vx/30, vy/30, (a.sx + b.sx)/2, (a.sy + b.sy)/2);
+    ctx.drawImage(img, -80, -14);
     ctx.restore();
   };
   for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){
@@ -2938,27 +2963,34 @@ function drawDrift(){
     const m = pt(0, 0);
     // seen small — far off, or from the air — a mark thins to a scratch, so it fades instead
     const far = 1 - cz/R;
-    const al = 0.30 * far * Math.min(1, far*2.2) * (0.25 + 1.0*r7) * clamp(m.k * 0.085 / 2.8, 0.15, 1);
+    const sq = Math.abs(ex*SHDZ - ez*SHDX);                           // how squarely the light comes over it
+    const al = 0.30 * far * Math.min(1, far*2.2) * (0.25 + 1.0*r7) * clamp(m.k * 0.085 / 2.8, 0.15, 1) * clamp((sq - 0.15) / 0.45, 0, 1);
     if(al < 0.006) continue;
-    const lw = clamp(m.k * (0.035 + 0.15*r8*r8), 1.3, 9);
     const bw = r5 < 0.3 ? 0 : r5 < 0.65 ? 1 : 2;                      // which way it bows, if it does
+    const T = Math.min(0.20 + 0.65*r8*r8, L*0.55);                    // how far its shade reaches (m): never so far, for its length, that it is a blob
+    /* a ridge from t0 to t1 along it, o across: its shade (or, sh < 0, its lit side) sh metres the way the sun throws it */
+    const ridge = (img, t0, t1, o, sh, al) => {
+      const tm = (t0 + t1)/2, x = wx + ex*L*tm - ez*o, z = wz + ez*L*tm + ex*o;
+      const q = u => { const gx = x + SHDX*u, gz = z + SHDZ*u; return screenOf(projRaw(gx, surfY(gx, gz) + 0.01, gz)); };
+      lay(img, pt(t0, o), pt(t1, o), q(0), q(sh), al, 1.6);
+    };
     if(r6 < 0.34){                                                    // a lee
-      stamp(SP_.shade[bw], pt(-1, 0), pt(1, 0), lw, al, 0);
+      ridge(SP_.shade[bw], -1, 1, 0, T, al);
     } else if(r6 < 0.56){                                             // a lee and its crest
-      const a = pt(-1, 0), b = pt(1, 0);
-      stamp(SP_.shade[bw], a, b, lw, al * 0.9, 0);
-      stamp(SP_.light[bw], a, b, lw * 0.55, al * 2.2, lw * 0.95);
+      ridge(SP_.shade[bw], -1, 1, 0, T, al);
+      ridge(SP_.light[bw], -1, 1, 0, -T*0.6, al * 2.2);
     } else if(r6 < 0.70){                                             // a crest
-      stamp(SP_.light[bw], pt(-1, 0), pt(1, 0), lw * 0.8, al * 2.6, 0);
+      ridge(SP_.light[bw], -1, 1, 0, -T*0.8, al * 2.6);
     } else if(r6 < 0.90){                                             // ripples
-      const n = 3 + Math.floor(r8 * 3), gap = 0.20 + 0.30*r7;
+      if(L < 0.45) continue;                                          // (a stack of very short ones is a lump, not ripples)
+      const n = 3 + Math.floor(r8 * 3), gap = Math.min(0.20 + 0.30*r7, L*0.45);
       for(let q=0;q<n;q++){
         const h = rnd(i*7 + q, j, 90), o = (q - (n-1)/2) * gap, sh = (h - .5) * 0.5;
-        stamp(SP_.shade[(bw + q) % 3], pt(-0.45 - 0.5*h + sh, o), pt(0.45 + 0.5*(1 - h) + sh, o), lw * (0.38 + 0.3*h), al * (0.45 + 0.5*h), 0);
+        ridge(SP_.shade[(bw + q) % 3], -0.45 - 0.5*h + sh, 0.45 + 0.5*(1 - h) + sh, o, gap * (0.35 + 0.3*h), al * (0.5 + 0.5*h));
       }
-    } else {                                                          // a scour
-      const a = pt(-1.5, 0), b = pt(1.5, 0), d = pt(0, 0.5 + 0.9*r8);
-      stamp(SP_.dish, a, b, Math.max(2, Math.abs(d.sy - m.sy)) * 0.5, al * 0.7, 0);
+    } else {                                                          // a scour: shaded by its near-sun rim, lit on the far one
+      const w = Math.min(0.4 + 0.7*r8, L*0.6);
+      ridge(SP_.shade[bw], -1.4, 1.4, 0, w, al * 0.6);
     }
   }
   ctx.globalAlpha = 1;
@@ -4467,7 +4499,7 @@ function bootLoft(pt, o){
   const half = (o.p1 - o.p0) / 2, pc = (o.p0 + o.p1) / 2, NP = 15, NV = 11;
   const wAt = p => {
     const sN = clamp((p - pc) / half, -1, 1), t = clamp((p - o.p0) / (o.pb - o.p0), 0, 1);
-    return lerp(o.wHeel, o.wBall, t*t*(3 - 2*t)) * (1 - 0.10*clamp((p - o.pb) / (o.p1 - o.pb), 0, 1)) * Math.pow(Math.max(0, 1 - Math.abs(sN)**3.4), 0.5);
+    return lerp(o.wHeel, o.wBall, t*t*(3 - 2*t)) * (1 - (o.taper ?? 0.10)*clamp((p - o.pb) / (o.p1 - o.pb), 0, 1)) * Math.pow(Math.max(0, 1 - Math.abs(sN)**(o.blunt || 3.4)), 0.5);
   };
   const hAt = p => {
     const toe = clamp((p - (o.p1 - o.round)) / o.round, 0, 1), heel = clamp(((o.p0 + 0.035) - p) / 0.035, 0, 1);
@@ -4744,21 +4776,16 @@ function drawSnowboard(){
   const bootAB = (pp, q) => [F0 + BS*(pp*sb + q*cb), s*BS*(pp*cb - q*sb)];
   const bootPt = (pp, q, u) => { const [a, b] = bootAB(pp, q); return deckPt(a, b, u); };
   const plate = [];                                                              // the binding's baseplate: a rounded tray a little bigger than the sole
-  for(let i=0;i<28;i++){ const t = i/28 * 6.2832, c = Math.cos(t), sn = Math.sin(t); plate.push(bootPt(0.003 + 0.172*Math.sign(c)*Math.abs(c)**0.62, 0.088*Math.sign(sn)*Math.abs(sn)**0.62, 0.012)); }
+  for(let i=0;i<28;i++){ const t = i/28 * 6.2832, c = Math.cos(t), sn = Math.sin(t); plate.push(bootPt(0.003 + 0.172*Math.sign(c)*Math.abs(c)**0.62, 0.114*Math.sign(sn)*Math.abs(sn)**0.62, 0.012)); }
   poly(plate, '#06080b', 'rgba(150,176,200,.30)', 1);
   drawDeckSnow(boardGeom(), 0, 0.05, out, 0);                                       // over the plate, round the boot
-  const BO = { p0: -0.150, p1: 0.156, pb: 0.070, pr: 0.030, wHeel: 0.062, wBall: 0.078, hToe: 0.080, rise: 0.62, round: 0.070, base: 0.018, c0: [8,10,13], c1: [60,68,78] };
+  const BO = { p0: -0.150, p1: 0.145, pb: 0.064, pr: 0.030, wHeel: 0.084, wBall: 0.106, hToe: 0.104, rise: 0.55, round: 0.056, base: 0.022, blunt: 4.6, taper: 0.05, c0: [8,10,13], c1: [60,68,78] };
   const boot = bootLoft(bootPt, BO);
-  // the toe cap's seam, and the lacing up the instep
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(8,10,13,.75)'; ctx.lineWidth = Math.max(1, rig.kf * 0.006);
-  ctx.beginPath(); for(let i=0;i<=8;i++){ const qf = -0.86 + 1.72*i/8, q2 = boot.top(0.100 - 0.016*(1 - qf*qf), qf); i ? ctx.lineTo(q2[0], q2[1]) : ctx.moveTo(q2[0], q2[1]); } ctx.stroke();
-  ctx.strokeStyle = 'rgba(176,196,216,.34)'; ctx.lineWidth = Math.max(1, rig.kf * 0.0045);
-  ctx.beginPath();
-  for(let i=0;i<5;i++){ const pp = 0.010 + i*0.017, a2 = boot.top(pp, -0.30), b2 = boot.top(pp + 0.011, 0.30); ctx.moveTo(a2[0], a2[1]); ctx.lineTo(b2[0], b2[1]); }
-  ctx.stroke();
+  /* (Wide, tall and blunt, with a foot and a liner and a lot of padding in it.
+     It was narrower, came to a rounded point, and had a seam across the toe cap
+     and a row of neat laces: an office shoe.) */
   bootStrap(boot, bootPt, -0.070, -0.014, 1, BO);                                // ankle strap
-  bootStrap(boot, bootPt, 0.104, 0.136, 1, BO);                                  // toe strap, over the cap
+  bootStrap(boot, bootPt, 0.060, 0.110, 1, BO);                                  // toe strap: a broad one, over the front of the foot
 
   // the shin: out of the boot, back toward you and off the bottom of the frame
   pantLeg(bootPt, -s*0.05, 0.12, { p0: -0.254, p1: 0.034, b: 0.132, front: 0.092, back: 0.010, leg: 0.93, bell: 0.62 });
