@@ -42,6 +42,11 @@
       "statusCode": 301
     },
     {
+      "source": "/powder-2/",
+      "destination": "https://eternalpowder.com/",
+      "statusCode": 301
+    },
+    {
       "source": "/powder-2/:path*",
       "destination": "https://eternalpowder.com/",
       "statusCode": 301
