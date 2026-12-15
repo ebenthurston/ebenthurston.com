@@ -1852,8 +1852,8 @@ const FOG = HAZE;
 const WEATHERS = {
   sun:   { name: 'Bluebird', sunK: 1, shade: 1,    haze: [218,228,243], lit: [255,252,245], fogD: 210, fogP: 1.45, fogMax: .94,  hazeD: 300, hide: 0,
            sky: ['#1f5aa6','#4f8fcf','#8dbbe2','#c5d9ea','#ead9c6'], flakes: [80, 0.25, 0.5],  line: 'A wide-open field, a low sun, and nowhere to be.' },
-  fog:   { name: 'Foggy',   sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
-           sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field somewhere in the fog, and nowhere to be.' },
+  fog:   { name: 'Flat light', sunK: 0, shade: 0.07, haze: [214,218,224], lit: [229,232,236], fogD: 62,  fogP: 1.0,  fogMax: .995, hazeD: 46,  hide: 1, hideTop: 1, veil: 1, flat: [6, 24],
+           sky: ['#cdd2d9','#d1d5dc','#d4d8de','#d5d9df','#d6dae0'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field in flat light, and nowhere to be.' },
   snow:  { name: 'Dumping', sunK: 0, shade: 0.07, haze: [203,208,216], lit: [211,216,224], fogD: 54,  fogP: 1.0,  fogMax: .995, hazeD: 40,  hide: 1, hideTop: 1, veil: 2, flat: [6, 22],
            sky: ['#c6cbd3','#c8cdd5','#cacfd7','#cbd0d8','#cbd0d8'], flakes: [6200, 0.45, 0.35], line: 'A wide-open field in a snowstorm, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
