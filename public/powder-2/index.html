@@ -771,29 +771,42 @@ function steerInput(){
    speed over the map. So they knew nothing of the hill falling away under
    you, turned with the view, and jumped to a new place whenever one left
    the box.)
-   There cannot be flakes all the way down the mountain, so the same block
-   of them repeats: FK_X wide, FK_Z down the hill, FK_H deep above the hill's
-   own plane (heights are kept relative to that plane, so the block lies
-   along the slope). Wherever you are, each flake is drawn at whichever of
-   its copies is nearest you — and a copy never moves except to fall. */
-const FK_X = 64, FK_Z = 40, FK_H = 18;
+   There cannot be flakes all the way down the mountain, so a block of them
+   repeats; wherever you are, each flake is drawn at whichever of its copies
+   is nearest you, and a copy never moves except to fall. Heights are kept
+   relative to the hill's own plane, so a block lies along the slope.
+   And there are three blocks, one inside the other, because what the eye
+   needs is not the same at every distance:
+     near — a small block, packed (about one flake a cubic metre): the ones
+            within a few metres, that flick past the board and your knees
+     mid  — a bigger block, thinner
+     far  — a wide block, thin: the veil in the air ahead
+   One thin block alone — the first cut — put three flakes within reach and
+   a thousand far off above the skyline, where they slide by as slowly as
+   far trees do: the fall looked like it was travelling with you.
+   Each layer: [wide, down the hill, deep, how far behind you it starts, how
+   far below your eye, nearest and farthest it is drawn, share of the flakes]. */
+const FK_L = [ [16, 10, 6, 1, 2.4, 0.8, 6.5, 0.27], [34, 20, 10, 3, 3, 5.5, 14.5, 0.34], [56, 30, 18, 5, 3, 13, 25, 0.39] ];
+let FK_GROUND = -1e9;                               // the snow under you, as a height above the hill's plane (set each frame)
 function makeFlakes(){
   const [n] = wxOf().flakes, snow = weather === 'snow';
   S.flakes = [];
-  for(let i=0;i<n;i++) S.flakes.push({
-    x: Math.random()*FK_X, h: Math.random()*FK_H, z: Math.random()*FK_Z,
-    r: snow ? .45 + Math.random()*1.1 : .35 + Math.random()*.9, ph: Math.random()*6.28
-  });
+  for(let i=0;i<n;i++){
+    const u = i / n, lay = u < FK_L[0][7] ? 0 : u < FK_L[0][7] + FK_L[1][7] ? 1 : 2, L = FK_L[lay];
+    S.flakes.push({ lay, x: Math.random()*L[0], h: Math.random()*L[2], z: Math.random()*L[1],
+      r: snow ? .45 + Math.random()*1.1 : .35 + Math.random()*.9, ph: Math.random()*6.28 });
+  }
 }
-// where a flake is, as seen from here: {cx, cy, cz} in the camera's frame, or null if it is behind you
+// where a flake is, as seen from here: {cx, cy, cz} in the camera's frame, or null if it is not to be drawn
 function flakeAt(f){
-  const hc = cam.y + cam.z*TANS;                       // your own height above the hill's plane
-  let rx = (f.x - cam.x + FK_X/2) % FK_X; if(rx < 0) rx += FK_X; rx -= FK_X/2;
-  let rz = (f.z - cam.z + 6) % FK_Z;      if(rz < 0) rz += FK_Z; rz -= 6;
-  let rh = (f.h - hc + 8) % FK_H;         if(rh < 0) rh += FK_H; rh -= 8;
+  const L = FK_L[f.lay], hc = cam.y + cam.z*TANS;      // hc: your own height above the hill's plane
+  let rx = (f.x - cam.x + L[0]/2) % L[0]; if(rx < 0) rx += L[0]; rx -= L[0]/2;
+  let rz = (f.z - cam.z + L[3]) % L[1];   if(rz < 0) rz += L[1]; rz -= L[3];
+  let rh = (f.h - hc + L[4]) % L[2];      if(rh < 0) rh += L[2]; rh -= L[4];
+  if(hc + rh < FK_GROUND) return null;                // under the snow where you are: not in the air at all
   const cz = rx*cam.sy + rz*cam.cy;
-  if(cz < 0.8) return null;
-  return { cz, cx: rx*cam.cy - rz*cam.sy, cy: rh - rz*TANS };
+  if(cz < L[5] || cz >= L[6]) return null;
+  return { cz, cx: rx*cam.cy - rz*cam.sy, cy: rh - rz*TANS, edge: cz > L[6] - (L[6] - L[5]) * 0.28 };
 }
 function newRun(){
   SEED = (Math.random() * 99991) | 0;
@@ -1771,6 +1784,7 @@ function updateFx(dt){
     p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 430*dt; p.vx *= (1 - 1.6*dt);
   }
   // what is in the air only falls, and drifts a little on the wind: riding through it is the camera's doing (see flakeAt)
+  if(dt > 0){ const vy = clamp((cam.y - (S.pcy ?? cam.y)) / dt, -30, 30); S.pcy = cam.y; S.camVy = (S.camVy || 0) + (vy - (S.camVy || 0)) * 0.4; }
   { const [, f0, f1] = wxOf().flakes, snow = weather === 'snow';
     for(const f of S.flakes){
       f.h -= (f0 + f.r*f1) * dt;
@@ -1802,7 +1816,7 @@ const WEATHERS = {
   cloud: { name: 'Cloudy',  sunK: 0, shade: 0.16, haze: [210,215,223], lit: [238,240,244], fogD: 175, fogP: 1.35, fogMax: .95,  hazeD: 210, hide: 0.30,
            sky: ['#7f8999','#99a2b0','#b8bfc9','#cdd2d9','#d6dadf'], flakes: [26, 0.25, 0.5],  line: 'A wide-open field under a soft grey sky, and nowhere to be.' },
   snow:  { name: 'Snowy',   sunK: 0, shade: 0.10, haze: [224,227,232], lit: [241,243,246], fogD: 85,  fogP: 1.05, fogMax: .985, hazeD: 70,  hide: 0.94,
-           sky: ['#adb4bf','#bfc5ce','#d0d4da','#dbdee3','#e0e3e7'], flakes: [3000, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
+           sky: ['#adb4bf','#bfc5ce','#d0d4da','#dbdee3','#e0e3e7'], flakes: [3800, 1.0, 0.9], line: 'A wide-open field, snow coming down, and nowhere to be.' } };
 const wxOf = () => WEATHERS[weather] || WEATHERS.sun;
 let SUNK = 1;
 function fogOf(cz){                      // 0 … how far into the air something at this distance has gone
@@ -3213,6 +3227,7 @@ function drawTree(t){
 
 function drawFlakes(){
   const snow = weather === 'snow';
+  FK_GROUND = surfY(cam.x, cam.z) + cam.z*TANS + 0.05;
   if(!snow){                                          // a few ice crystals hanging in the light
     ctx.fillStyle = 'rgba(255,255,255,.85)';
     for(const f of S.flakes){
@@ -3228,23 +3243,42 @@ function drawFlakes(){
      sky cannot be seen at all — what you actually see out there is each flake
      a shade DARKER than the bright air behind it, and lighter than any tree.
      So they are a soft grey.
-     Each flake is placed on screen once, then drawn by distance — far ones
-     fine and faint (small squares: at a pixel across nobody can tell, and
-     they are most of the count), near ones round, big, soft and few — each
-     group one path, so thousands cost little more than fifty did. */
-  const B = FLK || (FLK = [[], [], []]);
-  B[0].length = B[1].length = B[2].length = 0;
+     And each is drawn as the mark it leaves in one frame of your own
+     movement — from where it was against you a sixtieth of a second ago to
+     where it is now. Far off, that is a dot. Close in, at speed, it is a
+     short dash flying out from the point you are heading for, and those are
+     what say you are going THROUGH the snow. (As dots, the near flakes
+     crossed the frame in three or four jumps and never registered; what the
+     eye was left with was the far ones, which slide by as slowly as far
+     trees do, and so the whole fall seemed to be travelling with you.)
+     A dash is the same flake spread along its path, so the longer it is the
+     fainter — a first cut drew them long and at full strength, and that was
+     not snow but a jump to light speed. Three groups by distance, each one
+     stroke. */
+  const TAU = 1/60, vz = mode === 'ride' ? S.v : 0, vy = mode === 'ride' ? (S.camVy || 0) : 0, [, f0, f1] = wxOf().flakes;
+  const B = FLK || (FLK = [[], [], [], [], [], []]), sum = [0, 0, 0, 0, 0, 0];
+  for(const L of B) L.length = 0;
   for(const f of S.flakes){
     const c = flakeAt(f); if(!c) continue;
     const s = screenOf(c);
-    if(s.sx < -12 || s.sx > W+12 || s.sy < -12 || s.sy > H+12) continue;
-    B[c.cz >= 16 ? 0 : c.cz >= 6 ? 1 : 2].push(s.sx, s.sy, clamp(f.r*s.k*0.05, .75, 6.5));
+    if(s.sx < -40 || s.sx > W+40 || s.sy < -40 || s.sy > H+40) continue;
+    // where it stood against you a frame ago: further off by your speed, and lower by your own drop less its fall
+    const q = screenOf({ cx: c.cx, cy: c.cy + (vy + f0 + f.r*f1) * TAU, cz: c.cz + vz * TAU });
+    const b = f.lay * 2 + (c.edge ? 1 : 0);              // the far end of each layer's reach is drawn fainter: flakes ease in, they do not pop
+    B[b].push(q.sx, q.sy, s.sx, s.sy); sum[b] += Math.abs(s.sx - q.sx) + Math.abs(s.sy - q.sy);
   }
-  const dots = (L, k) => { ctx.beginPath(); for(let i=0;i<L.length;i+=3){ const rr = L[i+2]*k; if(rr < 1.3) ctx.rect(L[i] - rr, L[i+1] - rr, 2*rr, 2*rr); else { ctx.moveTo(L[i] + rr, L[i+1]); ctx.arc(L[i], L[i+1], rr, 0, 6.2832); } } ctx.fill(); };
-  // (no white heart on the near ones: a grey disc with a white middle is a ring, and a sky full of rings is bubbles)
-  ctx.fillStyle = 'rgba(138,148,168,.34)'; dots(B[0], 1);
-  ctx.fillStyle = 'rgba(146,156,176,.42)'; dots(B[1], 1);
-  ctx.fillStyle = 'rgba(158,167,186,.26)'; dots(B[2], 1);
+  ctx.lineCap = 'round';
+  const marks = (b, w, col, a) => {
+    const L = B[b]; if(!L.length) return;
+    const len = sum[b] / (L.length / 4);                 // how long this group's dashes are running, on the whole
+    ctx.strokeStyle = `rgba(${col},${a / (1 + len / (w * 6))})`; ctx.lineWidth = w; ctx.beginPath();
+    for(let i=0;i<L.length;i+=4){ ctx.moveTo(L[i], L[i+1]); ctx.lineTo(L[i+2] + 0.01, L[i+3]); }
+    ctx.stroke();
+  };
+  marks(5, 1.5, '132,142,162', .22); marks(4, 1.6, '132,142,162', .44);
+  marks(3, 2.1, '138,148,170', .26); marks(2, 2.5, '138,148,170', .52);
+  marks(1, 2.8, '146,156,178', .24); marks(0, 3.6, '146,156,178', .48);
+  ctx.lineCap = 'butt';
 }
 let FLK = null;
 
