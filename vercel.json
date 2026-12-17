@@ -50,6 +50,16 @@
       "source": "/powder-2/:path*",
       "destination": "https://eternalpowder.com/",
       "statusCode": 301
+    },
+    {
+      "source": "/GreekHoops",
+      "destination": "/GreekHoops/",
+      "statusCode": 308
+    },
+    {
+      "source": "/greekhoops",
+      "destination": "/GreekHoops/",
+      "statusCode": 308
     }
   ],
   "headers": [
