@@ -117,7 +117,82 @@
   .soon .card { border-style: dashed; border-top: 1px dashed var(--marble); color: var(--muted); font-size: 14px; background: transparent; }
   .soon .card b { color: var(--navy); display: block; font-family: var(--serif); letter-spacing: .08em; text-transform: uppercase; font-size: 13px; margin-bottom: 2px; }
 
-  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 14px 18px 22px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 14px 18px 80px; }
+
+  .home-link { color: inherit; text-decoration: none; display: inline-block; }
+  td.player a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--muted); }
+  td.player a:hover { color: var(--blue); border-bottom-color: var(--blue); }
+
+  /* ---- Player season page ---- */
+  .back { display: inline-block; color: var(--blue); text-decoration: none; font-size: 14px; font-weight: 600; margin-bottom: 16px; }
+  .back:hover { text-decoration: underline; }
+  .profile {
+    display: flex; gap: 18px; align-items: center;
+    background: white; border: 1px solid var(--marble); border-top: 3px solid var(--blue);
+    border-radius: 4px; padding: 18px;
+  }
+  .avatar { width: 96px; height: 96px; border-radius: 50%; flex: none; overflow: hidden; border: 3px solid white; box-shadow: 0 0 0 2px var(--blue); }
+  .avatar svg { display: block; width: 100%; height: 100%; }
+  .profile h2 { font-size: 28px; letter-spacing: .08em; margin: 0 0 2px; }
+  .profile .bio { color: var(--muted); font-size: 14px; }
+  .profile .bio b { color: var(--ink); font-weight: 600; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .pill {
+    font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+    background: var(--aegean); color: var(--navy); font-variant-numeric: tabular-nums;
+  }
+  .pill.dark { background: var(--blue); color: white; }
+
+  .section-title {
+    font-family: var(--serif); font-size: 15px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--navy); margin: 26px 2px 10px; display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .section-title span { font-family: -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: 0; text-transform: none; font-size: 12px; color: var(--muted); }
+
+  .sats { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+  .sat { text-align: center; font-size: 10px; color: var(--muted); }
+  .sat i {
+    display: flex; align-items: center; justify-content: center; height: 30px; border-radius: 3px;
+    font-style: normal; font-family: var(--serif); font-weight: 700; font-size: 13px; margin-bottom: 3px;
+  }
+  .sat.W i { background: var(--blue); color: white; }
+  .sat.L i { background: white; color: var(--loss); border: 1.5px solid var(--loss); }
+  .sat.X i { background: var(--marble); color: transparent; opacity: .55; }
+
+  .avgs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .avg { background: white; border: 1px solid var(--marble); border-radius: 4px; padding: 10px 4px; text-align: center; }
+  .avg .num { font-size: 20px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+  .avg .lbl { font-family: var(--serif); font-size: 10px; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+
+  .highs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .high { background: linear-gradient(white, var(--gold-soft)); border: 1px solid var(--marble); border-top: 3px solid var(--gold); border-radius: 4px; padding: 10px; text-align: center; }
+  .high .num { font-size: 22px; font-weight: 700; color: var(--gold); }
+  .high .lbl { font-size: 12px; color: var(--ink); font-weight: 600; }
+  .high .when { font-size: 11px; color: var(--muted); }
+
+  .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--marble); border-radius: 4px; }
+  .scroll table { border: none; min-width: 620px; }
+  #log th { cursor: default; }
+  #log th:hover { background: var(--blue); }
+  #log td { font-size: 14px; white-space: nowrap; }
+  #log td.res-W { color: var(--win); font-weight: 700; }
+  #log td.res-L { color: var(--loss); font-weight: 700; }
+  #log td.games { color: var(--muted); font-size: 12px; }
+  #log td.games b { color: var(--ink); font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 2px 0; }
+  .pager { display: flex; justify-content: space-between; margin-top: 26px; font-size: 14px; }
+  .pager a { color: var(--blue); text-decoration: none; font-weight: 600; }
+  .pager a:hover { text-decoration: underline; }
+
+  @media (max-width: 560px) {
+    .profile { padding: 14px; gap: 14px; }
+    .avatar { width: 76px; height: 76px; }
+    .profile h2 { font-size: 22px; }
+    .sats { grid-template-columns: repeat(6, 1fr); row-gap: 8px; }
+    .avgs { grid-template-columns: repeat(4, 1fr); }
+    .avg .num { font-size: 18px; }
+    .high .num { font-size: 19px; }
+  }
 
   .music {
     position: fixed; right: 16px; bottom: 16px; z-index: 5;
@@ -148,27 +223,28 @@
 </head>
 <body>
 <header class="hero">
+  <a class="home-link" href="#">
   <svg class="crest" id="crest" viewBox="0 0 100 100" aria-hidden="true"></svg>
-  <h1>Greek Hoops</h1>
+  <h1>Greek Hoops</h1></a>
   <div class="sub">Saturday Morning Pickup · Season Standings</div>
 </header>
 <div class="key" aria-hidden="true"></div>
 
-<div class="wrap">
+<main class="wrap" id="home">
   <section class="leaders" id="leaders"></section>
 
   <div class="table-head">
     <h2>Standings</h2>
-    <span class="hint">Tap a column to sort</span>
+    <span class="hint">Tap a name for their season</span>
   </div>
-  <table>
+  <table id="standings">
     <thead>
       <tr>
         <th class="left" data-key="rank">#</th>
         <th class="left" data-key="name">Player</th>
         <th data-key="w">W</th>
         <th data-key="l">L</th>
-        <th data-key="gp">GP</th>
+        <th data-key="gp">Sats</th>
         <th data-key="pct">Pct</th>
         <th class="bar" data-key="pct"></th>
       </tr>
@@ -179,10 +255,11 @@
   <div class="divider" aria-hidden="true"></div>
 
   <section class="soon">
-    <div class="card"><b>Weekly results</b>Game-by-game from each Saturday — coming soon</div>
+    <div class="card"><b>How it counts</b>Three games every Saturday. Win two of the three and the Saturday goes down as a W.</div>
     <div class="card"><b>Advanced stats</b>The deeper numbers — coming soon</div>
   </section>
-</div>
+</main>
+<main class="wrap" id="player" hidden></main>
 <div class="key" aria-hidden="true"></div>
 <footer>Saturday mornings · Greek Hoops</footer>
 <button class="music" id="music" aria-pressed="false"><span class="note">♪</span><span id="music-label">Music</span></button>
@@ -214,14 +291,16 @@
   document.getElementById("crest").innerHTML = laurel("white", true);
   const smallLaurel = `<svg class="laurel" viewBox="0 0 100 100" aria-label="first place">${laurel("#b8912f", false)}</svg>`;
 
-  // ---- Wins / losses straight from the sheet ----
-  const players = [
-    ["Chris M", 5, 0], ["Cronk", 2, 0], ["Eben", 5, 1], ["Pytosh", 6, 2],
-    ["Jerry", 5, 3], ["Paul", 5, 3], ["Vinny", 3, 2], ["Daros", 3, 2],
-    ["Pat", 4, 4], ["Mooney", 4, 6], ["Dan", 2, 3], ["Brendan", 2, 3],
-    ["Alex", 3, 5], ["Joe", 2, 6], ["Steve", 1, 4], ["Mark G", 1, 4],
-    ["Brian", 0, 4],
-  ].map(([name, w, l]) => ({ name, w, l, gp: w + l, pct: w + l ? w / (w + l) : 0 }));
+  // ---- The season, Saturday by Saturday (written by tools/make_season.py) ----
+  /* SEASON-START */ const SEASON = {"scoring":"1s and 2s, games to 15, win by 2","stat_keys":["pts","fgm","fga","tpm","tpa","reb","ast","stl","blk"],"profiles":{"Chris M":{"pos":"G/F","height":"6'2\"","archetype":"Slasher"},"Cronk":{"pos":"F","height":"6'4\"","archetype":"Rim Protector"},"Eben":{"pos":"G","height":"6'0\"","archetype":"Floor General"},"Pytosh":{"pos":"F","height":"6'3\"","archetype":"Glass Cleaner"},"Jerry":{"pos":"G","height":"5'11\"","archetype":"Sharpshooter"},"Paul":{"pos":"F","height":"6'1\"","archetype":"Old Man Game"},"Vinny":{"pos":"G","height":"5'10\"","archetype":"Volume Shooter"},"Daros":{"pos":"F/C","height":"6'5\"","archetype":"Rim Protector"},"Pat":{"pos":"G","height":"6'0\"","archetype":"Mid-Range Merchant"},"Mooney":{"pos":"F","height":"6'2\"","archetype":"Hustle Guy"},"Dan":{"pos":"G","height":"5'9\"","archetype":"Corner Specialist"},"Brendan":{"pos":"F","height":"6'1\"","archetype":"Glass Cleaner"},"Alex":{"pos":"G","height":"5'11\"","archetype":"Volume Shooter"},"Joe":{"pos":"G/F","height":"6'0\"","archetype":"Corner Specialist"},"Steve":{"pos":"C","height":"6'3\"","archetype":"Old Man Game"},"Mark G":{"pos":"G","height":"5'10\"","archetype":"Hustle Guy"},"Brian":{"pos":"F","height":"6'1\"","archetype":"Mid-Range Merchant"}},"saturdays":[{"date":"2026-09-26","games":[[15,7],[13,15],[15,11]],"winners":["Dan","Eben","Mooney","Paul","Pytosh"],"losers":["Daros","Jerry","Joe","Pat","Vinny"],"box":{"Mooney":[[3,3,7,0,0,5,2,0,0],[4,4,7,0,0,0,1,1,0],[2,2,5,0,0,2,1,0,0]],"Pytosh":[[1,1,6,0,0,1,2,1,0],[2,2,3,0,0,3,0,0,0],[5,5,7,0,0,5,0,0,1]],"Paul":[[3,3,4,0,0,1,1,0,0],[3,3,8,0,0,1,1,0,0],[4,4,10,0,1,1,3,0,0]],"Eben":[[1,1,9,0,2,2,0,0,0],[1,1,3,0,0,0,4,0,0],[2,2,5,0,1,1,2,0,0]],"Dan":[[7,4,12,3,10,0,1,0,0],[3,2,5,1,4,0,1,0,1],[2,1,2,1,2,0,0,1,1]],"Jerry":[[3,2,3,1,1,0,0,0,0],[5,3,14,2,7,3,0,0,0],[3,2,5,1,2,0,1,0,0]],"Pat":[[2,1,1,1,1,0,1,0,0],[0,0,2,0,0,4,1,0,0],[1,1,2,0,0,0,0,0,0]],"Joe":[[0,0,0,0,0,1,2,0,0],[3,2,4,1,3,2,2,0,0],[1,1,5,0,3,0,1,0,0]],"Daros":[[2,2,3,0,0,2,0,0,0],[3,3,7,0,0,3,2,0,0],[3,3,7,0,0,5,1,0,0]],"Vinny":[[0,0,3,0,1,0,0,0,0],[4,2,11,2,6,2,0,0,0],[3,2,8,1,3,1,0,0,0]]}},{"date":"2026-10-03","games":[[15,8],[15,17],[15,8]],"winners":["Brendan","Daros","Mooney","Paul","Pytosh"],"losers":["Alex","Brian","Dan","Jerry","Joe"],"box":{"Mooney":[[0,0,3,0,0,0,5,0,1],[4,4,7,0,0,3,1,0,1],[2,2,3,0,1,2,2,0,0]],"Pytosh":[[4,3,5,1,1,5,1,1,0],[4,4,5,0,0,5,2,0,0],[3,2,3,1,1,6,0,0,0]],"Paul":[[4,4,8,0,0,4,2,0,0],[4,4,7,0,1,3,1,0,0],[6,6,9,0,0,1,2,0,0]],"Brendan":[[5,5,8,0,0,5,0,0,0],[1,1,5,0,0,5,1,0,0],[2,2,2,0,0,4,3,0,0]],"Daros":[[2,2,4,0,0,2,2,0,0],[2,2,3,0,0,6,1,0,1],[2,2,4,0,0,1,1,0,4]],"Jerry":[[0,0,5,0,4,3,1,1,0],[4,3,3,1,1,2,1,1,1],[0,0,4,0,3,1,1,0,0]],"Joe":[[0,0,2,0,1,0,0,0,0],[3,2,5,1,3,0,0,0,1],[2,1,1,1,1,0,0,0,0]],"Alex":[[3,2,7,1,6,0,1,0,0],[4,3,7,1,3,2,1,0,0],[3,2,5,1,4,1,1,0,0]],"Dan":[[2,1,1,1,1,0,0,0,0],[2,1,4,1,3,1,0,0,0],[2,2,4,0,1,1,1,0,0]],"Brian":[[3,3,5,0,0,1,1,0,0],[4,4,7,0,0,1,2,0,0],[1,1,4,0,0,2,1,0,0]]}},{"date":"2026-10-10","games":[[6,15],[15,11],[16,14]],"winners":["Alex","Chris M","Jerry","Steve"],"losers":["Daros","Joe","Mooney","Paul"],"box":{"Jerry":[[0,0,0,0,0,1,1,0,0],[4,3,8,1,6,2,0,1,0],[3,2,3,1,2,1,2,1,0]],"Alex":[[3,2,2,1,1,0,0,0,0],[1,1,10,0,5,2,3,0,0],[2,2,10,0,5,1,4,1,0]],"Steve":[[1,1,2,0,1,7,2,0,0],[3,3,9,0,0,2,3,0,0],[7,7,13,0,1,1,1,0,1]],"Chris M":[[2,2,3,0,1,0,0,1,0],[7,7,11,0,0,4,2,1,0],[4,4,9,0,1,3,3,0,0]],"Mooney":[[4,4,4,0,0,1,4,1,1],[1,1,4,0,0,6,1,1,0],[5,4,7,1,1,2,2,0,0]],"Joe":[[4,2,9,2,7,1,1,0,0],[4,3,11,1,6,0,1,1,0],[0,0,6,0,6,0,2,0,0]],"Paul":[[3,3,6,0,0,3,2,0,0],[5,5,14,0,1,2,3,0,0],[6,5,14,1,3,1,4,0,0]],"Daros":[[4,4,6,0,0,4,0,0,0],[1,1,2,0,0,1,0,0,0],[3,3,6,0,0,3,0,0,2]]}},{"date":"2026-10-17","games":[[15,13],[15,10],[10,15]],"winners":["Daros","Paul","Pytosh","Vinny"],"losers":["Alex","Brendan","Mark G","Mooney"],"box":{"Pytosh":[[1,1,2,0,0,4,3,0,0],[5,5,7,0,0,5,4,0,0],[1,1,1,0,0,5,1,2,0]],"Paul":[[5,5,6,0,0,1,1,0,0],[5,5,11,0,2,1,4,0,0],[1,1,5,0,0,3,3,0,0]],"Daros":[[0,0,4,0,0,6,1,0,1],[2,2,2,0,0,4,2,0,0],[4,4,5,0,0,2,0,0,0]],"Vinny":[[9,7,13,2,5,0,2,0,0],[3,2,8,1,4,2,2,0,0],[4,2,5,2,3,0,1,0,1]],"Mooney":[[2,2,8,0,1,1,4,0,0],[2,2,4,0,1,0,1,1,0],[3,3,6,0,1,2,4,0,0]],"Alex":[[5,3,12,2,6,0,1,0,0],[6,5,5,1,1,0,0,0,0],[5,3,10,2,3,2,0,0,0]],"Brendan":[[5,5,5,0,0,4,0,1,0],[1,1,4,0,0,3,0,0,1],[0,0,2,0,0,1,3,1,0]],"Mark G":[[1,1,3,0,2,1,4,0,0],[1,1,2,0,0,5,1,0,0],[7,6,10,1,2,2,0,2,1]]}},{"date":"2026-10-24","games":[[13,15],[15,8],[15,8]],"winners":["Chris M","Eben","Jerry","Pat","Paul"],"losers":["Alex","Brendan","Brian","Mooney","Pytosh"],"box":{"Jerry":[[3,2,3,1,2,0,0,0,0],[4,2,5,2,5,2,1,0,0],[1,1,2,0,0,3,0,1,0]],"Pat":[[0,0,3,0,0,0,0,0,0],[6,6,12,0,1,0,0,0,0],[4,4,8,0,1,0,1,0,0]],"Paul":[[2,2,2,0,0,0,0,0,0],[1,1,6,0,0,2,2,1,0],[1,1,2,0,0,0,1,0,0]],"Eben":[[4,3,4,1,1,5,1,0,0],[1,1,7,0,2,0,3,0,1],[1,1,5,0,1,1,1,1,0]],"Chris M":[[4,4,7,0,2,1,3,0,0],[3,3,11,0,0,0,1,0,0],[8,7,18,1,2,1,4,0,0]],"Mooney":[[2,2,5,0,0,2,0,0,0],[2,2,2,0,0,6,0,1,0],[1,1,3,0,0,3,2,0,0]],"Pytosh":[[1,1,2,0,0,1,2,0,0],[0,0,1,0,0,3,0,1,0],[0,0,0,0,0,8,0,1,1]],"Alex":[[8,6,8,2,2,0,2,0,0],[0,0,2,0,1,1,2,0,0],[6,4,5,2,3,1,0,0,0]],"Brendan":[[1,1,1,0,0,1,4,0,0],[2,2,3,0,0,2,1,0,0],[0,0,0,0,0,1,1,0,1]],"Brian":[[3,3,6,0,0,2,1,0,0],[4,4,7,0,0,1,1,0,0],[1,1,3,0,0,1,1,0,0]]}},{"date":"2026-10-31","games":[[15,6],[15,11],[13,15]],"winners":["Alex","Cronk","Mooney","Vinny"],"losers":["Brendan","Jerry","Joe","Steve"],"box":{"Mooney":[[4,4,9,0,1,2,1,1,0],[1,1,1,0,0,1,4,1,0],[4,3,3,1,1,2,0,1,0]],"Alex":[[4,3,13,1,8,3,3,0,0],[0,0,4,0,4,0,0,0,0],[6,4,8,2,5,1,1,0,0]],"Vinny":[[7,5,18,2,8,0,1,0,0],[5,3,8,2,4,1,3,0,0],[3,3,10,0,5,0,0,0,0]],"Cronk":[[0,0,4,0,0,6,1,0,0],[9,9,14,0,1,3,1,0,0],[0,0,0,0,0,1,2,1,1]],"Jerry":[[0,0,1,0,1,2,0,0,0],[4,3,6,1,2,1,2,1,0],[0,0,3,0,1,0,2,0,0]],"Joe":[[5,3,6,2,4,2,1,1,0],[4,2,2,2,2,1,2,0,0],[11,6,11,5,9,0,1,0,0]],"Brendan":[[0,0,0,0,0,5,1,0,0],[3,3,3,0,0,3,0,1,0],[2,2,4,0,0,3,0,0,0]],"Steve":[[1,1,2,0,0,6,2,0,0],[0,0,0,0,0,3,3,1,0],[2,2,7,0,0,2,1,1,0]]}},{"date":"2026-11-07","games":[[13,15],[15,9],[15,12]],"winners":["Brendan","Dan","Pat","Paul"],"losers":["Joe","Mark G","Pytosh","Vinny"],"box":{"Pat":[[3,3,4,0,0,1,0,0,0],[5,5,10,0,1,0,0,0,0],[5,5,12,0,0,2,2,1,0]],"Paul":[[3,3,3,0,0,4,1,0,0],[5,5,9,0,1,2,2,0,0],[5,5,8,0,0,1,2,0,0]],"Brendan":[[1,1,2,0,0,3,0,0,0],[2,2,6,0,1,5,3,0,0],[3,3,4,0,0,2,2,1,1]],"Dan":[[6,3,3,3,3,3,3,0,0],[3,2,3,1,2,0,3,0,0],[2,1,8,1,8,2,3,0,0]],"Pytosh":[[1,1,3,0,0,5,1,0,0],[3,3,4,0,0,6,1,0,0],[3,3,3,0,0,5,1,0,0]],"Joe":[[2,1,2,1,2,0,1,2,0],[1,1,3,0,1,3,1,0,0],[1,1,4,0,3,1,1,0,0]],"Mark G":[[5,4,5,1,2,3,3,1,0],[1,1,2,0,0,4,0,1,0],[3,3,9,0,3,1,2,0,0]],"Vinny":[[7,6,13,1,6,0,0,1,0],[4,2,6,2,3,2,0,0,0],[5,4,14,1,6,1,2,0,0]]}},{"date":"2026-11-14","games":[[15,12],[15,12],[13,15]],"winners":["Eben","Jerry","Mark G","Pytosh","Vinny"],"losers":["Brian","Mooney","Pat","Paul","Steve"],"box":{"Jerry":[[5,3,6,2,4,0,1,0,0],[0,0,2,0,1,0,0,0,0],[2,1,4,1,3,0,2,0,0]],"Pytosh":[[0,0,1,0,0,4,0,0,0],[3,3,4,0,0,2,1,0,0],[1,1,3,0,1,2,0,0,0]],"Eben":[[3,2,5,1,1,0,4,1,0],[0,0,1,0,0,1,3,0,0],[1,1,5,0,0,1,5,0,0]],"Mark G":[[2,2,6,0,0,0,0,0,0],[4,3,4,1,1,8,1,1,0],[2,2,6,0,0,1,0,0,0]],"Vinny":[[5,4,6,1,2,2,0,0,0],[8,5,10,3,7,0,0,0,0],[7,4,10,3,6,2,0,1,0]],"Mooney":[[4,4,7,0,1,1,2,0,1],[1,1,3,0,1,0,1,1,0],[1,1,2,0,0,2,0,1,1]],"Pat":[[1,1,2,0,0,2,1,0,0],[3,3,9,0,1,1,2,0,0],[6,6,7,0,0,3,1,1,0]],"Paul":[[1,1,2,0,0,0,4,0,0],[2,2,6,0,2,1,1,0,0],[2,2,8,0,2,2,2,0,0]],"Steve":[[3,3,6,0,0,1,1,0,1],[3,3,5,0,0,1,2,0,1],[3,3,7,0,0,0,2,0,0]],"Brian":[[3,3,7,0,1,1,0,1,0],[3,3,4,0,0,0,1,0,0],[3,3,6,0,0,1,1,0,0]]}},{"date":"2026-11-21","games":[[15,10],[8,15],[15,10]],"winners":["Cronk","Eben","Jerry","Joe","Mooney"],"losers":["Alex","Mark G","Pat","Steve"],"box":{"Mooney":[[1,1,8,0,3,5,2,0,0],[2,2,4,0,2,2,1,1,0],[1,1,2,0,0,4,0,0,0]],"Jerry":[[8,6,13,2,6,0,0,0,0],[0,0,1,0,1,1,0,0,0],[4,2,6,2,5,0,3,0,0]],"Joe":[[1,1,10,0,9,0,0,0,1],[1,1,1,0,0,0,1,1,0],[6,4,8,2,5,0,0,0,0]],"Eben":[[4,3,6,1,3,0,1,0,0],[4,2,4,2,3,1,1,0,0],[2,2,6,0,2,2,1,0,0]],"Cronk":[[1,1,5,0,0,7,0,0,0],[1,1,1,0,0,3,2,0,0],[2,2,3,0,0,7,0,0,0]],"Pat":[[3,3,4,0,0,2,0,0,0],[5,5,12,0,1,0,1,1,0],[2,2,4,0,0,1,3,0,0]],"Alex":[[5,3,7,2,4,0,1,0,0],[7,6,19,1,8,1,1,0,0],[3,2,7,1,3,2,2,0,0]],"Steve":[[2,2,2,0,0,2,3,1,0],[0,0,4,0,2,2,3,0,0],[3,3,4,0,0,2,1,0,0]],"Mark G":[[0,0,1,0,0,3,0,1,0],[3,3,5,0,0,4,2,1,0],[2,2,3,0,1,1,1,0,0]]}},{"date":"2026-11-28","games":[[6,15],[15,11],[15,6]],"winners":["Chris M","Eben","Pat","Pytosh"],"losers":["Dan","Joe","Mark G","Mooney"],"box":{"Pytosh":[[1,1,3,0,0,3,0,2,0],[4,4,5,0,0,3,3,0,0],[3,3,4,0,0,1,1,0,0]],"Pat":[[1,1,6,0,0,1,2,1,0],[2,2,4,0,0,1,1,0,0],[3,3,8,0,0,0,3,1,0]],"Eben":[[2,2,5,0,0,2,2,0,0],[4,3,4,1,1,0,2,0,1],[3,2,3,1,1,0,3,0,2]],"Chris M":[[2,2,4,0,0,1,1,1,0],[5,5,16,0,0,2,0,1,0],[6,5,10,1,3,1,3,0,0]],"Mooney":[[3,3,4,0,0,4,3,0,1],[2,2,3,0,0,3,1,1,0],[0,0,1,0,0,0,0,2,0]],"Joe":[[5,3,9,2,6,2,1,0,0],[6,3,4,3,3,0,0,0,0],[0,0,3,0,2,1,0,0,0]],"Mark G":[[2,2,3,0,1,1,3,0,0],[0,0,1,0,1,1,2,0,0],[1,1,2,0,1,4,2,0,0]],"Dan":[[5,3,11,2,8,1,2,0,0],[3,2,6,1,4,0,0,0,0],[5,3,4,2,3,0,0,0,0]]}},{"date":"2026-12-05","games":[[15,7],[8,15],[15,13]],"winners":["Chris M","Daros","Joe","Pytosh"],"losers":["Alex","Dan","Pat","Paul"],"box":{"Pytosh":[[4,4,7,0,1,3,2,0,0],[2,2,5,0,0,3,1,0,0],[5,5,6,0,0,4,2,0,1]],"Joe":[[0,0,6,0,3,1,2,0,0],[3,2,4,1,3,0,1,0,0],[2,1,1,1,1,0,4,0,0]],"Daros":[[3,3,9,0,0,2,3,0,1],[0,0,3,0,1,0,1,0,0],[2,2,5,0,0,3,2,1,1]],"Chris M":[[8,8,11,0,1,3,1,0,0],[3,3,6,0,1,2,2,3,0],[6,6,12,0,3,3,0,0,0]],"Pat":[[3,3,5,0,0,1,0,1,0],[8,8,9,0,1,2,1,0,0],[4,4,7,0,1,1,1,0,0]],"Paul":[[1,1,4,0,0,0,1,0,0],[3,3,5,0,0,1,3,0,0],[3,3,9,0,1,2,1,0,0]],"Alex":[[2,1,2,1,1,1,2,0,0],[1,1,8,0,3,2,2,0,0],[0,0,5,0,2,1,1,0,0]],"Dan":[[1,1,3,0,2,2,0,0,0],[3,2,8,1,6,3,2,0,1],[6,3,7,3,5,0,1,0,0]]}},{"date":"2026-12-12","games":[[15,12],[15,12],[15,10]],"winners":["Alex","Chris M","Jerry","Pat"],"losers":["Brian","Eben","Mooney","Steve"],"box":{"Jerry":[[6,4,5,2,3,2,3,0,0],[3,3,6,0,2,1,2,0,0],[2,2,7,0,1,0,4,0,0]],"Pat":[[4,3,8,1,2,2,2,0,0],[1,1,3,0,0,2,1,0,0],[2,2,3,0,0,1,1,0,0]],"Alex":[[0,0,6,0,3,1,0,0,0],[7,5,9,2,4,1,5,0,0],[3,3,14,0,2,1,1,0,0]],"Chris M":[[5,5,8,0,0,2,0,0,1],[4,4,7,0,0,3,0,0,0],[8,8,12,0,2,1,2,0,0]],"Mooney":[[0,0,3,0,0,5,1,0,1],[3,3,9,0,3,3,1,0,1],[1,1,3,0,0,3,0,1,1]],"Eben":[[6,5,5,1,1,1,0,1,0],[1,1,3,0,0,1,7,0,0],[2,2,2,0,0,2,2,0,0]],"Steve":[[2,2,6,0,2,3,4,0,0],[4,4,6,0,0,2,0,1,0],[7,6,7,1,1,2,1,0,1]],"Brian":[[4,4,11,0,1,2,0,0,0],[4,3,7,1,3,0,0,0,0],[0,0,2,0,0,1,0,0,0]]}}]}; /* SEASON-END */
+
+  // Records come from the Saturdays: win 2 of 3 and it's a W for everyone on that team.
+  const slug = n => n.toLowerCase().replace(/[^a-z]+/g, "-");
+  const players = Object.keys(SEASON.profiles).map(name => {
+    const w = SEASON.saturdays.filter(s => s.winners.includes(name)).length;
+    const l = SEASON.saturdays.filter(s => s.losers.includes(name)).length;
+    return { name, slug: slug(name), w, l, gp: w + l, pct: w + l ? w / (w + l) : 0 };
+  });
 
   const FEW = 3; // games played at or below this gets a "few games" tag
 
@@ -242,7 +321,7 @@
   document.getElementById("leaders").innerHTML = [
     ["Best record", best.name, `${best.w}–${best.l} · ${fmtPct(best.pct)}`, "gold"],
     ["Most wins", mostW.name, `${mostW.w} wins`, ""],
-    ["Iron man", mostGP.name, `${mostGP.gp} games`, ""],
+    ["Iron man", mostGP.name, `${mostGP.gp} Saturdays`, ""],
   ].map(([label, name, val, cls]) =>
     `<div class="card ${cls}"><div class="label">${label}</div><div class="name">${name}</div><div class="val">${val}</div></div>`
   ).join("");
@@ -258,26 +337,134 @@
     document.getElementById("rows").innerHTML = list.map(p => `
       <tr class="${p.rank <= 3 ? "top3" : ""} ${p.gp <= FEW ? "few" : ""}">
         <td class="left rank">${p.rank}</td>
-        <td class="left player">${p.name}${p.rank === 1 ? smallLaurel : ""}</td>
+        <td class="left player"><a href="#/${p.slug}">${p.name}</a>${p.rank === 1 ? smallLaurel : ""}</td>
         <td class="w">${p.w}</td>
         <td class="l">${p.l}</td>
         <td class="gp">${p.gp}</td>
         <td class="pct">${fmtPct(p.pct)}</td>
         <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%"></div></div></td>
       </tr>`).join("");
-    document.querySelectorAll("th").forEach(th => {
+    document.querySelectorAll("#standings th").forEach(th => {
       const on = th.dataset.key === sortKey && !th.classList.contains("bar");
       th.classList.toggle("sorted", on);
       th.classList.toggle("asc", on && asc);
     });
   }
-  document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+  document.querySelectorAll("#standings th").forEach(th => th.addEventListener("click", () => {
     const k = th.dataset.key;
     if (k === sortKey) asc = !asc;
     else { sortKey = k; asc = k === "rank" || k === "name"; }
     render();
   }));
   render();
+
+  // ---- Player season pages (#/eben, #/chris-m, ...) ----
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const fmtDate = d => { const [y, m, dd] = d.split("-").map(Number); return `${MONTHS[m - 1]} ${dd}`; };
+  const pctOrDash = (m, a) => a ? Math.round(m / a * 100) + "%" : "—";
+  const K = Object.fromEntries(SEASON.stat_keys.map((k, i) => [k, i]));
+
+  // The classic blank profile picture.
+  const AVATAR = `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#c9d6e5"/>
+    <circle cx="50" cy="39" r="18" fill="#f7f9fc"/><path d="M14 104c0-23 16-38 36-38s36 15 36 38z" fill="#f7f9fc"/></svg>`;
+
+  function seasonOf(name) {
+    return SEASON.saturdays.map(s => {
+      const lines = s.box[name];
+      if (!lines) return null;
+      const won = s.winners.includes(name);
+      const games = s.games.map(([a, b]) => won ? [a, b] : [b, a]);
+      const gw = games.filter(([a, b]) => a > b).length;
+      const tot = SEASON.stat_keys.map((_, i) => lines.reduce((t, g) => t + g[i], 0));
+      return { date: s.date, won, games, gw, lines, tot };
+    });
+  }
+
+  function renderPlayer(p) {
+    const prof = SEASON.profiles[p.name];
+    const sats = seasonOf(p.name);
+    const played = sats.filter(Boolean);
+    const allGames = played.flatMap(s => s.lines.map(l => ({ l, date: s.date })));
+    const n = allGames.length;
+    const sum = k => allGames.reduce((t, g) => t + g.l[K[k]], 0);
+    const per = k => (sum(k) / n).toFixed(1);
+    const best = k => allGames.reduce((b, g) => g.l[K[k]] > b.l[K[k]] ? g : b);
+
+    const order = [...players].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+    const i = order.indexOf(p), prev = order[(i - 1 + order.length) % order.length], next = order[(i + 1) % order.length];
+
+    document.getElementById("player").innerHTML = `
+      <a class="back" href="#">← Standings</a>
+      <section class="profile">
+        <div class="avatar">${AVATAR}</div>
+        <div>
+          <h2>${p.name}</h2>
+          <div class="bio"><b>${prof.pos}</b> · ${prof.height} (listed) · ${prof.archetype}</div>
+          <div class="pills">
+            <span class="pill dark">${p.w}–${p.l} · ${fmtPct(p.pct)}</span>
+            <span class="pill">#${p.rank} of ${players.length}</span>
+            <span class="pill">${p.gp} Saturdays · ${n} games</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="section-title">Saturdays <span>W = won 2 of 3</span></div>
+      <div class="sats">${sats.map((s, j) => `
+        <div class="sat ${s ? (s.won ? "W" : "L") : "X"}" title="${fmtDate(SEASON.saturdays[j].date)}">
+          <i>${s ? (s.won ? "W" : "L") : "·"}</i>${fmtDate(SEASON.saturdays[j].date)}
+        </div>`).join("")}
+      </div>
+
+      <div class="section-title">Per game <span>${n} games</span></div>
+      <div class="avgs">
+        ${[["PTS", per("pts")], ["REB", per("reb")], ["AST", per("ast")], ["STL", per("stl")], ["BLK", per("blk")],
+           ["FG%", pctOrDash(sum("fgm"), sum("fga"))], ["3P%", pctOrDash(sum("tpm"), sum("tpa"))]]
+          .map(([l, v]) => `<div class="avg"><div class="num">${v}</div><div class="lbl">${l}</div></div>`).join("")}
+      </div>
+
+      <div class="section-title">Season highs <span>one game</span></div>
+      <div class="highs">
+        ${[["pts", "Points"], ["reb", "Rebounds"], ["ast", "Assists"]].map(([k, label]) => {
+          const g = best(k);
+          return `<div class="high"><div class="num">${g.l[K[k]]}</div><div class="lbl">${label}</div><div class="when">${fmtDate(g.date)}</div></div>`;
+        }).join("")}
+      </div>
+
+      <div class="section-title">Game log <span>three games a Saturday</span></div>
+      <div class="scroll"><table id="log">
+        <thead><tr>
+          <th class="left">Date</th><th class="left">Result</th><th class="left">Games</th>
+          <th>PTS</th><th>REB</th><th>AST</th><th>STL</th><th>BLK</th><th>FG</th><th>3P</th>
+        </tr></thead>
+        <tbody>${played.slice().reverse().map(s => `
+          <tr>
+            <td class="left">${fmtDate(s.date)}</td>
+            <td class="left res-${s.won ? "W" : "L"}">${s.won ? "W" : "L"} ${s.gw}–${3 - s.gw}</td>
+            <td class="left games">${s.games.map(([a, b]) => a > b ? `<b>${a}–${b}</b>` : `${a}–${b}`).join(", ")}</td>
+            <td>${s.tot[K.pts]}</td><td>${s.tot[K.reb]}</td><td>${s.tot[K.ast]}</td><td>${s.tot[K.stl]}</td><td>${s.tot[K.blk]}</td>
+            <td>${s.tot[K.fgm]}-${s.tot[K.fga]}</td><td>${s.tot[K.tpm]}-${s.tot[K.tpa]}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table></div>
+      <p class="note">Totals for the three games. Pickup rules: 1s and 2s (a 3 is worth 2), games to 15, win by 2.</p>
+
+      <nav class="pager">
+        <a href="#/${prev.slug}">← ${prev.name}</a>
+        <a href="#/${next.slug}">${next.name} →</a>
+      </nav>`;
+  }
+
+  // Simple router: #/name shows a player, anything else the standings.
+  function route() {
+    const p = players.find(p => "#/" + p.slug === location.hash);
+    document.getElementById("home").hidden = !!p;
+    document.getElementById("player").hidden = !p;
+    if (p) renderPlayer(p);
+    document.title = p ? `${p.name} · Greek Hoops` : "Greek Hoops · Saturday Morning Standings";
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", route);
+  route();
 
   // ---- Background music: an original bouzouki-style tune, synthesized live ----
   // D Hijaz mode (D Eb F# G A Bb C), the sound of a lot of Greek taverna music.
