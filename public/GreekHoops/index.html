@@ -95,15 +95,14 @@
   tbody tr:hover td { background: #d9e6f6; }
   td.rank { color: var(--muted); width: 40px; font-family: var(--serif); font-weight: 700; }
   td.player { font-weight: 600; }
-  td.w { color: var(--win); }
-  td.l { color: var(--loss); }
+  td.w, td.l { color: var(--ink); font-weight: 600; }
+  td.cs { box-shadow: inset 0 0 0 1px rgba(255,255,255,.55); } /* color-scaled cell */
   td.gp { color: var(--muted); }
   td.pct { font-weight: 700; width: 64px; color: var(--navy); }
   td.bar { width: 28%; padding-left: 4px; }
   .track { height: 8px; border-radius: 1px; background: var(--marble); overflow: hidden; }
   .fill { height: 100%; background: var(--blue); }
   tr.top3 td.rank { color: var(--gold); }
-  tr.top3 .fill { background: var(--gold); }
   .laurel { width: 15px; height: 15px; vertical-align: -2px; margin-left: 6px; }
   tr.few td.player::after {
     content: "few games"; margin-left: 8px; font-size: 10px; font-weight: 600;
@@ -329,6 +328,17 @@
   ).join("");
 
   // ---- Table with sorting ----
+  // ---- Excel-style color scale: red (worst) → yellow → green (best), per column ----
+  const RED = [248, 105, 107], YEL = [255, 235, 132], GRN = [99, 190, 123]; // Excel's own defaults
+  function scale(t) {
+    const [a, b, u] = t < .5 ? [RED, YEL, t * 2] : [YEL, GRN, (t - .5) * 2];
+    return `rgb(${a.map((c, i) => Math.round(c + (b[i] - c) * u)).join(",")})`;
+  }
+  const span = k => { const v = players.map(p => p[k]); return [Math.min(...v), Math.max(...v)]; };
+  const [wMin, wMax] = span("w"), [lMin, lMax] = span("l");
+  const tW = p => (p.w - wMin) / (wMax - wMin || 1);
+  const tL = p => 1 - (p.l - lMin) / (lMax - lMin || 1); // fewer losses = greener
+
   let sortKey = "rank", asc = true;
   function render() {
     const list = [...players].sort((a, b) => {
@@ -340,11 +350,11 @@
       <tr class="${p.rank <= 3 ? "top3" : ""} ${p.gp <= FEW ? "few" : ""}">
         <td class="left rank">${p.rank}</td>
         <td class="left player"><a href="#/${p.slug}">${p.name}</a>${p.rank === 1 ? smallLaurel : ""}</td>
-        <td class="w">${p.w}</td>
-        <td class="l">${p.l}</td>
+        <td class="w cs" style="background:${scale(tW(p))}">${p.w}</td>
+        <td class="l cs" style="background:${scale(tL(p))}">${p.l}</td>
         <td class="gp">${p.gp}</td>
-        <td class="pct">${fmtPct(p.pct)}</td>
-        <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%"></div></div></td>
+        <td class="pct cs" style="background:${scale(p.pct)}">${fmtPct(p.pct)}</td>
+        <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%;background:${scale(p.pct)}"></div></div></td>
       </tr>`).join("");
     document.querySelectorAll("#standings th").forEach(th => {
       const on = th.dataset.key === sortKey && !th.classList.contains("bar");
