@@ -353,8 +353,8 @@
         <td class="w cs" style="background:${scale(tW(p))}">${p.w}</td>
         <td class="l cs" style="background:${scale(tL(p))}">${p.l}</td>
         <td class="gp">${p.gp}</td>
-        <td class="pct cs" style="background:${scale(p.pct)}">${fmtPct(p.pct)}</td>
-        <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%;background:${scale(p.pct)}"></div></div></td>
+        <td class="pct">${fmtPct(p.pct)}</td>
+        <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%"></div></div></td>
       </tr>`).join("");
     document.querySelectorAll("#standings th").forEach(th => {
       const on = th.dataset.key === sortKey && !th.classList.contains("bar");
