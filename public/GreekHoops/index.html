@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Greek Hoops · Saturday Morning Standings</title>
+<style>
+  :root {
+    --blue: #0d5eaf;        /* flag blue */
+    --navy: #0a3a70;
+    --aegean: #e8f0fa;
+    --paper: #fbfcfe;
+    --marble: #dde5ef;
+    --ink: #102a47;
+    --muted: #6b7f96;
+    --gold: #b8912f;
+    --gold-soft: #f3ead2;
+    --win: #1f7a4d;
+    --loss: #b5473a;
+    --serif: "Cinzel", "Trajan Pro", Optima, "Palatino Linotype", Palatino, Georgia, serif;
+    /* Greek key (meander), white on blue */
+    --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 18H20M18 18V2H4V14H14V6H8V10' fill='none' stroke='white' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E");
+    --meander-blue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M0 18H20M18 18V2H4V14H14V6H8V10' fill='none' stroke='%230d5eaf' stroke-width='2' stroke-linecap='square'/%3E%3C/svg%3E");
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Header: flag stripes + meander band */
+  .hero {
+    background:
+      repeating-linear-gradient(180deg, var(--blue) 0 22px, #1667bb 22px 44px);
+    color: white; text-align: center; padding: 30px 18px 26px;
+    position: relative;
+  }
+  .hero h1 {
+    margin: 8px 0 2px; font-family: var(--serif); font-weight: 700;
+    font-size: 34px; letter-spacing: .14em; text-transform: uppercase;
+    text-shadow: 0 2px 10px rgba(0,0,0,.18);
+  }
+  .hero .sub { font-size: 13px; letter-spacing: .18em; text-transform: uppercase; opacity: .9; }
+  .hero .crest { width: 74px; height: 74px; display: block; margin: 0 auto; }
+  .key {
+    height: 20px; background: var(--navy) var(--meander) repeat-x center / 20px 20px;
+  }
+
+  .wrap { max-width: 760px; margin: 0 auto; padding: 26px 18px 50px; }
+
+  .leaders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 26px; }
+  .card {
+    background: white; border: 1px solid var(--marble); border-top: 3px solid var(--blue);
+    border-radius: 4px; padding: 12px 14px; text-align: center;
+  }
+  .card.gold { border-top-color: var(--gold); background: linear-gradient(white, var(--gold-soft)); }
+  .card .label {
+    color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em;
+    font-family: var(--serif);
+  }
+  .card .name { font-size: 19px; font-weight: 700; margin-top: 4px; color: var(--navy); }
+  .card .val { color: var(--blue); font-variant-numeric: tabular-nums; font-size: 14px; }
+  .card.gold .val { color: var(--gold); }
+
+  .table-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; }
+  h2 {
+    margin: 0; font-family: var(--serif); font-size: 18px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--navy);
+  }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  table {
+    width: 100%; border-collapse: collapse; background: white;
+    border: 1px solid var(--marble); border-radius: 4px; overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td { padding: 10px 10px; text-align: right; }
+  th {
+    font-family: var(--serif); font-size: 12px; text-transform: uppercase; letter-spacing: .1em;
+    color: white; background: var(--blue); font-weight: 600;
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  th:hover { background: var(--navy); }
+  th.sorted { background: var(--navy); }
+  th.sorted::after { content: " ▾"; }
+  th.sorted.asc::after { content: " ▴"; }
+  th.left, td.left { text-align: left; }
+  tbody tr:nth-child(even) td { background: var(--aegean); }
+  tbody tr:hover td { background: #d9e6f6; }
+  td.rank { color: var(--muted); width: 40px; font-family: var(--serif); font-weight: 700; }
+  td.player { font-weight: 600; }
+  td.w { color: var(--win); }
+  td.l { color: var(--loss); }
+  td.gp { color: var(--muted); }
+  td.pct { font-weight: 700; width: 64px; color: var(--navy); }
+  td.bar { width: 28%; padding-left: 4px; }
+  .track { height: 8px; border-radius: 1px; background: var(--marble); overflow: hidden; }
+  .fill { height: 100%; background: var(--blue); }
+  tr.top3 td.rank { color: var(--gold); }
+  tr.top3 .fill { background: var(--gold); }
+  .laurel { width: 15px; height: 15px; vertical-align: -2px; margin-left: 6px; }
+  tr.few td.player::after {
+    content: "few games"; margin-left: 8px; font-size: 10px; font-weight: 600;
+    color: var(--muted); border: 1px solid var(--marble); border-radius: 2px;
+    padding: 1px 5px; vertical-align: 2px; text-transform: uppercase; letter-spacing: .04em;
+  }
+
+  .divider {
+    height: 12px; margin: 30px auto 22px; max-width: 220px; opacity: .55;
+    background: var(--meander-blue) repeat-x center / 12px 12px;
+  }
+  .soon { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .soon .card { border-style: dashed; border-top: 1px dashed var(--marble); color: var(--muted); font-size: 14px; background: transparent; }
+  .soon .card b { color: var(--navy); display: block; font-family: var(--serif); letter-spacing: .08em; text-transform: uppercase; font-size: 13px; margin-bottom: 2px; }
+
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 14px 18px 22px; }
+
+  .music {
+    position: fixed; right: 16px; bottom: 16px; z-index: 5;
+    display: flex; align-items: center; gap: 7px;
+    background: var(--blue); color: white; border: 2px solid white;
+    border-radius: 999px; padding: 9px 15px 9px 12px; cursor: pointer;
+    font-family: var(--serif); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    box-shadow: 0 4px 14px rgba(10,58,112,.3);
+  }
+  .music:hover { background: var(--navy); }
+  .music .note { font-size: 16px; line-height: 1; }
+  .music.on .note { animation: bob .58s ease-in-out infinite alternate; }
+  @keyframes bob { to { transform: translateY(-3px) rotate(-8deg); } }
+
+  @media (max-width: 560px) {
+    .hero h1 { font-size: 26px; letter-spacing: .1em; }
+    .hero .sub { font-size: 11px; letter-spacing: .12em; }
+    .leaders { gap: 7px; }
+    .card { padding: 10px 6px; }
+    .card .name { font-size: 15px; }
+    .card .label { font-size: 9.5px; letter-spacing: .08em; }
+    td.bar, th.bar { display: none; }
+    th, td { padding: 9px 7px; }
+    .soon { grid-template-columns: 1fr; }
+    tr.few td.player::after { content: "few"; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <svg class="crest" id="crest" viewBox="0 0 100 100" aria-hidden="true"></svg>
+  <h1>Greek Hoops</h1>
+  <div class="sub">Saturday Morning Pickup · Season Standings</div>
+</header>
+<div class="key" aria-hidden="true"></div>
+
+<div class="wrap">
+  <section class="leaders" id="leaders"></section>
+
+  <div class="table-head">
+    <h2>Standings</h2>
+    <span class="hint">Tap a column to sort</span>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th class="left" data-key="rank">#</th>
+        <th class="left" data-key="name">Player</th>
+        <th data-key="w">W</th>
+        <th data-key="l">L</th>
+        <th data-key="gp">GP</th>
+        <th data-key="pct">Pct</th>
+        <th class="bar" data-key="pct"></th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <div class="divider" aria-hidden="true"></div>
+
+  <section class="soon">
+    <div class="card"><b>Weekly results</b>Game-by-game from each Saturday — coming soon</div>
+    <div class="card"><b>Advanced stats</b>The deeper numbers — coming soon</div>
+  </section>
+</div>
+<div class="key" aria-hidden="true"></div>
+<footer>Saturday mornings · Greek Hoops</footer>
+<button class="music" id="music" aria-pressed="false"><span class="note">♪</span><span id="music-label">Music</span></button>
+
+<script>
+  // ---- Laurel wreath, drawn as leaves along two arcs ----
+  function laurel(color, withBall) {
+    // One branch up the left side (SVG angles: 90° = bottom, 180° = left), mirrored for the right.
+    const cx = 50, cy = 50, r = 38;
+    let branch = `<path d="M${cx + r * Math.cos(1.75)} ${cy + r * Math.sin(1.75)} A${r} ${r} 0 0 1 ${cx + r * Math.cos(4.1)} ${cy + r * Math.sin(4.1)}"
+                    fill="none" stroke="${color}" stroke-width="2"/>`;
+    for (let i = 0; i < 8; i++) {
+      const deg = 105 + i * 18, a = deg * Math.PI / 180;
+      for (const off of [-1, 1]) { // a leaf on each side of the stem
+        const rr = r + off * 5;
+        const x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
+        const rot = deg + 90 + off * 28; // along the stem, splayed out
+        branch += `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="7" ry="2.8" fill="${color}"
+                     transform="rotate(${rot} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+      }
+    }
+    let s = `<g>${branch}</g><g transform="matrix(-1 0 0 1 100 0)">${branch}</g>`;
+    if (withBall) {
+      s += `<circle cx="50" cy="50" r="20" fill="none" stroke="${color}" stroke-width="3"/>
+            <path d="M30 50H70M50 30V70M36 36Q46 50 36 64M64 36Q54 50 64 64" fill="none" stroke="${color}" stroke-width="2.5"/>`;
+    }
+    return s;
+  }
+  document.getElementById("crest").innerHTML = laurel("white", true);
+  const smallLaurel = `<svg class="laurel" viewBox="0 0 100 100" aria-label="first place">${laurel("#b8912f", false)}</svg>`;
+
+  // ---- Wins / losses straight from the sheet ----
+  const players = [
+    ["Chris M", 5, 0], ["Cronk", 2, 0], ["Eben", 5, 1], ["Pytosh", 6, 2],
+    ["Jerry", 5, 3], ["Paul", 5, 3], ["Vinny", 3, 2], ["Daros", 3, 2],
+    ["Pat", 4, 4], ["Mooney", 4, 6], ["Dan", 2, 3], ["Brendan", 2, 3],
+    ["Alex", 3, 5], ["Joe", 2, 6], ["Steve", 1, 4], ["Mark G", 1, 4],
+    ["Brian", 0, 4],
+  ].map(([name, w, l]) => ({ name, w, l, gp: w + l, pct: w + l ? w / (w + l) : 0 }));
+
+  const FEW = 3; // games played at or below this gets a "few games" tag
+
+  // Official order: win pct, then wins, then fewer losses.
+  players.sort((a, b) => b.pct - a.pct || b.w - a.w || a.l - b.l);
+  players.forEach((p, i) => {
+    const prev = players[i - 1];
+    p.rank = prev && prev.pct === p.pct ? prev.rank : i + 1; // ties share a rank
+  });
+
+  const fmtPct = x => x === 1 ? "1.000" : x.toFixed(3).replace(/^0/, "");
+
+  // ---- Leader cards ----
+  const qualified = players.filter(p => p.gp > FEW);
+  const best = [...qualified].sort((a, b) => b.pct - a.pct || b.w - a.w)[0];
+  const mostW = [...players].sort((a, b) => b.w - a.w || b.pct - a.pct)[0];
+  const mostGP = [...players].sort((a, b) => b.gp - a.gp || b.w - a.w)[0];
+  document.getElementById("leaders").innerHTML = [
+    ["Best record", best.name, `${best.w}–${best.l} · ${fmtPct(best.pct)}`, "gold"],
+    ["Most wins", mostW.name, `${mostW.w} wins`, ""],
+    ["Iron man", mostGP.name, `${mostGP.gp} games`, ""],
+  ].map(([label, name, val, cls]) =>
+    `<div class="card ${cls}"><div class="label">${label}</div><div class="name">${name}</div><div class="val">${val}</div></div>`
+  ).join("");
+
+  // ---- Table with sorting ----
+  let sortKey = "rank", asc = true;
+  function render() {
+    const list = [...players].sort((a, b) => {
+      let d = sortKey === "name" ? a.name.localeCompare(b.name) : a[sortKey] - b[sortKey];
+      if (d === 0) d = a.rank - b.rank;
+      return asc ? d : -d;
+    });
+    document.getElementById("rows").innerHTML = list.map(p => `
+      <tr class="${p.rank <= 3 ? "top3" : ""} ${p.gp <= FEW ? "few" : ""}">
+        <td class="left rank">${p.rank}</td>
+        <td class="left player">${p.name}${p.rank === 1 ? smallLaurel : ""}</td>
+        <td class="w">${p.w}</td>
+        <td class="l">${p.l}</td>
+        <td class="gp">${p.gp}</td>
+        <td class="pct">${fmtPct(p.pct)}</td>
+        <td class="bar"><div class="track"><div class="fill" style="width:${p.pct * 100}%"></div></div></td>
+      </tr>`).join("");
+    document.querySelectorAll("th").forEach(th => {
+      const on = th.dataset.key === sortKey && !th.classList.contains("bar");
+      th.classList.toggle("sorted", on);
+      th.classList.toggle("asc", on && asc);
+    });
+  }
+  document.querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+    const k = th.dataset.key;
+    if (k === sortKey) asc = !asc;
+    else { sortKey = k; asc = k === "rank" || k === "name"; }
+    render();
+  }));
+  render();
+
+  // ---- Background music: an original bouzouki-style tune, synthesized live ----
+  // D Hijaz mode (D Eb F# G A Bb C), the sound of a lot of Greek taverna music.
+  // Notes are semitones above D4; [note, length in eighth notes].
+  const D4 = 293.66, hz = n => D4 * Math.pow(2, n / 12);
+  const A = [[7,1],[7,1],[8,1],[7,1], [5,1],[4,1],[5,1],[7,1], [8,1],[10,1],[8,1],[7,1], [5,2],[7,2],
+             [4,1],[5,1],[7,1],[5,1], [4,1],[1,1],[4,1],[5,1], [4,1],[1,1],[0,1],[1,1], [0,4]];
+  const B = [[12,1],[12,1],[10,1],[12,1], [13,1],[12,1],[10,1],[8,1], [10,1],[8,1],[7,1],[8,1], [7,2],[5,2],
+             [8,1],[7,1],[5,1],[4,1], [5,1],[7,1],[5,1],[4,1], [1,1],[4,1],[1,1],[-2,1], [0,4]];
+  // One chord per bar: [bass note, chord tones] (semitones from D4; chords sound an octave down)
+  // D major, G minor, C minor
+  const CH = { D: [-24, [0, 4, 7]], G: [-19, [5, 8, 12]], C: [-26, [-2, 1, 5]] };
+  const barsA = "DDGGDDCD", barsB = "DCGGGDDD";
+  const song = [[A, barsA], [A, barsA], [B, barsB], [B, barsB]];
+
+  const EIGHTH = 60 / 108 / 2; // 108 bpm
+  let ctx, master, dry, wet, playing = false, timer, nextTime, part = 0, idx = 0;
+
+  // Plucked strings by Karplus-Strong: a burst of noise rings round a short loop and
+  // softens a little each pass, which is how a real string decays. Rendered once per pitch.
+  const cache = {};
+  function string(n, kind) {
+    const key = kind + n;
+    if (cache[key]) return cache[key];
+    const sr = ctx.sampleRate, f = hz(n), exact = sr / f, N = Math.round(exact);
+    const P = { // brightness (lower = brighter), sustain, length, pluck point
+      bouzouki: [.18, .9985, 2.2, .1],
+      chord:    [.42, .997, 1.2, .2],
+      bass:     [.5, .998, 1.8, .25],
+    }[kind];
+    const [s, d, secs, pos] = P;
+    const len = Math.floor(sr * secs), buf = ctx.createBuffer(1, len, sr), y = buf.getChannelData(0);
+    // excitation: noise, combed for the pick position (near the bridge = brighter, more metallic)
+    const ex = new Float32Array(N), k = Math.max(1, Math.round(N * pos));
+    for (let i = 0; i < N; i++) ex[i] = Math.random() * 2 - 1;
+    for (let i = 0; i < N; i++) y[i] = ex[i] - (i >= k ? ex[i - k] : 0) * .9;
+    for (let i = N; i < len; i++) y[i] = d * ((1 - s) * y[i - N] + s * y[i - N - 1 < 0 ? 0 : i - N - 1]);
+    // remove DC, normalise, soften the very start
+    let mean = 0; for (let i = 0; i < len; i++) mean += y[i]; mean /= len;
+    let peak = 0; for (let i = 0; i < len; i++) { y[i] -= mean; peak = Math.max(peak, Math.abs(y[i])); }
+    for (let i = 0; i < len; i++) y[i] = y[i] / peak * Math.min(1, i / 24);
+    return cache[key] = { buf, rate: N / exact };
+  }
+
+  function play(n, kind, t, vol, { pan = 0, cut = 20000, stopAt } = {}) {
+    const { buf, rate } = string(n, kind);
+    const src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner();
+    src.buffer = buf; src.playbackRate.value = rate;
+    f.type = "lowpass"; f.frequency.value = cut;
+    g.gain.value = vol; p.pan.value = pan;
+    src.connect(f).connect(g).connect(p);
+    p.connect(dry); p.connect(wet);
+    src.start(t);
+    if (stopAt) { // a hand damping the string
+      g.gain.setValueAtTime(vol, stopAt);
+      g.gain.linearRampToValueAtTime(0, stopAt + .04);
+      src.stop(stopAt + .05);
+    }
+  }
+
+  // A bouzouki has doubled strings: two a hair apart in pitch, spread left and right,
+  // plus a quieter octave string on the lower courses.
+  function bouzouki(n, t, len, vol) {
+    const stop = t + len + .02;
+    play(n, "bouzouki", t, vol, { pan: -.25, stopAt: stop });
+    play(n + .08, "bouzouki", t + .006, vol * .8, { pan: .25, stopAt: stop });
+    play(n + 12, "bouzouki", t + .003, vol * .22, { pan: 0, stopAt: stop });
+  }
+
+  function room() { // a short, warm reverb tail made from decaying noise
+    const sr = ctx.sampleRate, len = sr * 1.6, ir = ctx.createBuffer(2, len, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    const conv = ctx.createConvolver(); conv.buffer = ir;
+    const tone = ctx.createBiquadFilter(); tone.type = "lowpass"; tone.frequency.value = 3500;
+    return [conv, tone];
+  }
+
+  function setup() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 3;
+    master = ctx.createGain(); master.gain.value = .5;
+    dry = ctx.createGain(); dry.gain.value = 1;
+    wet = ctx.createGain(); wet.gain.value = .22;
+    const [conv, tone] = room();
+    dry.connect(comp); wet.connect(conv).connect(tone).connect(comp);
+    comp.connect(master).connect(ctx.destination);
+  }
+
+  // Walk the song an eighth note at a time, scheduling a little ahead.
+  let melodyPos = 0, noteLeft = 0;
+  function schedule() {
+    while (nextTime < ctx.currentTime + .15) {
+      const [notes, bars] = song[part];
+      // melody
+      if (noteLeft === 0) {
+        const [n, len] = notes[idx];
+        if (len === 1) bouzouki(n, nextTime, EIGHTH, .5);
+        else for (let k = 0; k < len * 2; k++) // long notes get bouzouki tremolo picking
+          bouzouki(n, nextTime + k * EIGHTH / 2, EIGHTH / 2, k ? .32 + (k % 2) * .05 : .5);
+        noteLeft = len;
+      }
+      // accompaniment: bass on 1, strummed chord on 2 (oom-pah), 4 eighths per bar
+      const bar = Math.floor(melodyPos / 4), step = melodyPos % 4;
+      const [bass, tones] = CH[bars[bar] || "D"];
+      if (step === 0) play(bass, "bass", nextTime, .55, { cut: 700, stopAt: nextTime + EIGHTH * 1.9 });
+      if (step === 2) tones.forEach((n, i) =>
+        play(n - 12, "chord", nextTime + i * .012, .18, { pan: .1 * (i - 1), cut: 2400, stopAt: nextTime + EIGHTH * 1.6 }));
+
+      nextTime += EIGHTH; melodyPos++; noteLeft--;
+      if (noteLeft === 0) {
+        idx++;
+        if (idx >= notes.length) { idx = 0; melodyPos = 0; part = (part + 1) % song.length; }
+      }
+    }
+  }
+
+  // Autoplay: start as the page opens. Most browsers hold sound back until the visitor
+  // touches the page, so the first tap, click or key press anywhere lets it out.
+  // If someone pauses, that sticks on their next visit too.
+  const btn = document.getElementById("music");
+  const remember = v => { try { localStorage.setItem("greekHoopsMusic", v); } catch (e) {} };
+  const wantsMusic = (() => { try { return localStorage.getItem("greekHoopsMusic") !== "off"; } catch (e) { return true; } })();
+
+  function showState() {
+    btn.classList.toggle("on", playing);
+    btn.setAttribute("aria-pressed", playing);
+    document.getElementById("music-label").textContent = playing ? "Pause" : "Music";
+  }
+  function start() {
+    if (!ctx) setup();
+    playing = true; showState();
+    ctx.resume();
+    nextTime = ctx.currentTime + .08;
+    clearInterval(timer); timer = setInterval(schedule, 25);
+  }
+  function stop() {
+    playing = false; showState();
+    clearInterval(timer); timer = null;
+    ctx.suspend();
+  }
+
+  btn.addEventListener("click", () => {
+    if (playing && ctx.state !== "running") { ctx.resume(); return; } // first tap: just let it out
+    if (playing) { stop(); remember("off"); } else { start(); remember("on"); }
+  });
+  for (const ev of ["pointerdown", "keydown", "touchend"])
+    document.addEventListener(ev, () => { if (playing && ctx && ctx.state !== "running") ctx.resume(); });
+
+  if (wantsMusic) start();
+</script>
+</body>
+</html>
