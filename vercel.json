@@ -53,13 +53,28 @@
     },
     {
       "source": "/GreekHoops",
-      "destination": "/GreekHoops/",
-      "statusCode": 308
+      "destination": "https://greekhoops.vercel.app/",
+      "statusCode": 307
+    },
+    {
+      "source": "/GreekHoops/",
+      "destination": "https://greekhoops.vercel.app/",
+      "statusCode": 307
+    },
+    {
+      "source": "/GreekHoops/:path*",
+      "destination": "https://greekhoops.vercel.app/",
+      "statusCode": 307
     },
     {
       "source": "/greekhoops",
-      "destination": "/GreekHoops/",
-      "statusCode": 308
+      "destination": "https://greekhoops.vercel.app/",
+      "statusCode": 307
+    },
+    {
+      "source": "/greekhoops/",
+      "destination": "https://greekhoops.vercel.app/",
+      "statusCode": 307
     }
   ],
   "headers": [
